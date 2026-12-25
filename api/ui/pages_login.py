@@ -214,9 +214,9 @@ def render_login_page(
                 ),
                 class_="p-3 rounded-xl bg-[#F6F8F5] border border-[#E2EAE2] text-[11px] text-[#65736A] space-y-1",
             ),
-            class_="relative z-10 w-full max-w-md rounded-2xl bg-white/95 backdrop-blur-sm p-8 border border-emerald-950/10 shadow-xl space-y-6",
+            class_="relative z-10 w-full max-w-md rounded-2xl bg-white/95 backdrop-blur-sm p-6 sm:p-8 border border-emerald-950/10 shadow-xl space-y-6",
         ),
-        class_="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-[#F8F9F6] px-4 py-12",
+        class_="relative flex min-h-screen w-full flex-col items-center justify-center overflow-hidden bg-[#F8F9F6] px-4 py-10 sm:py-12",
     )
 
     return html_doc(
@@ -243,6 +243,6 @@ def render_login_page(
         body(
             page_main,
             script(_LOGIN_FORM_JS),
-            class_="min-h-screen bg-[#F8F9F6] text-[#202A25]",
+            class_="min-h-screen w-full bg-[#F8F9F6] text-[#202A25] overflow-x-clip",
         ),
     )

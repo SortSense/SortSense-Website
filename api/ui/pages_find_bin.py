@@ -590,14 +590,14 @@ def render_find_bin_page(
             "All streams",
             type="button",
             data_cat_pill="all",
-            class_="rounded-full px-3 py-1.5 text-xs font-semibold transition-colors border bg-[#14532D] text-white border-[#14532D]",
+            class_="rounded-full min-h-[38px] px-3.5 py-1.5 text-xs font-semibold transition-colors border bg-[#14532D] text-white border-[#14532D]",
         )
     ] + [
         button(
             cat["name"],
             type="button",
             data_cat_pill=cat["slug"],
-            class_="rounded-full px-3 py-1.5 text-xs font-semibold transition-colors border bg-white text-[#48574E] border-[#DCE5DC] hover:bg-[#F2F7F3]",
+            class_="rounded-full min-h-[38px] px-3.5 py-1.5 text-xs font-semibold transition-colors border bg-white text-[#48574E] border-[#DCE5DC] hover:bg-[#F2F7F3]",
         )
         for cat in CATEGORY_CATALOG
     ]
@@ -613,12 +613,13 @@ def render_find_bin_page(
                     ),
                     h1(
                         "Find an available bin nearby",
-                        class_="font-jakarta text-2xl sm:text-3xl font-extrabold tracking-tight text-[#14231B] mt-0.5",
+                        class_="font-jakarta text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight text-[#14231B] mt-0.5",
                     ),
                     p(
                         "Filter by waste stream, check real-time compartment availability, and open driving directions in Google Maps.",
                         class_="text-xs sm:text-sm text-[#617067] mt-1 m-0",
                     ),
+                    class_="min-w-0",
                 ),
                 div(
                     button(
@@ -626,14 +627,14 @@ def render_find_bin_page(
                         span("Use my location"),
                         id="locator-geo-btn",
                         type="button",
-                        class_="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F2F7F3] text-xs font-semibold text-[#14532D] transition-colors",
+                        class_="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F2F7F3] text-xs font-semibold text-[#14532D] transition-colors",
                     ),
                     button(
                         icons.refresh_cw(13),
                         span("Refresh"),
                         id="locator-refresh-btn",
                         type="button",
-                        class_="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F2F7F3] text-xs font-semibold text-[#14532D] transition-colors",
+                        class_="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F2F7F3] text-xs font-semibold text-[#14532D] transition-colors",
                     ),
                     class_="flex flex-wrap items-center gap-2 shrink-0",
                 ),
@@ -646,15 +647,15 @@ def render_find_bin_page(
                         type="search",
                         value=initial_query,
                         placeholder="Search building, station code, or landmark...",
-                        class_="w-full sm:w-72 h-9 pl-3.5 pr-3 rounded-full border border-[#DCE5DC] bg-[#F8FAF8] focus:bg-white text-xs text-[#202A25] focus:outline-none focus:border-[#14532D]",
+                        class_="w-full sm:w-72 h-10 pl-3.5 pr-3 rounded-full border border-[#DCE5DC] bg-[#F8FAF8] focus:bg-white text-xs text-[#202A25] focus:outline-none focus:border-[#14532D]",
                     ),
                     div(*cat_pills, class_="flex flex-wrap items-center gap-1.5"),
-                    class_="flex flex-wrap items-center gap-2.5 flex-1",
+                    class_="flex flex-wrap items-center gap-2.5 flex-1 min-w-0",
                 ),
                 div(
                     raw(
-                        '<label class="inline-flex items-center gap-1.5 text-xs font-semibold text-[#36453D] cursor-pointer">'
-                        '<input id="locator-available-only" type="checkbox" class="h-3.5 w-3.5 rounded border-[#CBD5CD] accent-[#14532D]">'
+                        '<label class="inline-flex items-center gap-1.5 min-h-[38px] text-xs font-semibold text-[#36453D] cursor-pointer">'
+                        '<input id="locator-available-only" type="checkbox" class="h-4 w-4 rounded border-[#CBD5CD] accent-[#14532D]">'
                         "<span>Available only</span></label>"
                     ),
                     select(
@@ -663,7 +664,7 @@ def render_find_bin_page(
                         option("Most available", value="availability"),
                         id="locator-sort",
                         aria_label="Sort stations",
-                        class_="h-9 px-3 rounded-full border border-[#DCE5DC] bg-white text-xs font-semibold text-[#202A25] focus:outline-none focus:border-[#14532D]",
+                        class_="h-10 px-3 rounded-full border border-[#DCE5DC] bg-white text-xs font-semibold text-[#202A25] focus:outline-none focus:border-[#14532D]",
                     ),
                     span(
                         f"{len(normalized)} stations",
@@ -679,25 +680,25 @@ def render_find_bin_page(
                 role="alert",
                 class_="hidden mt-3 px-3.5 py-2.5 rounded-xl bg-[#FFF0EE] border border-[#FADAD7] text-xs font-medium text-[#B93832]",
             ),
-            class_="bg-white rounded-2xl border border-[#E5EAE4] p-5 shadow-[0_1px_3px_rgba(20,83,45,0.03)]",
+            class_="bg-white rounded-2xl border border-[#E5EAE4] p-4 sm:p-5 shadow-[0_1px_3px_rgba(20,83,45,0.03)]",
         ),
         # Split Map + Station Cards Grid
         section(
             div(
                 div(
                     id="campus-locator-map",
-                    class_="w-full h-[420px] lg:h-[640px] rounded-2xl border border-[#DCE5DC] overflow-hidden bg-[#E9F0EA] z-0",
+                    class_="w-full h-[320px] sm:h-[420px] lg:h-[640px] rounded-2xl border border-[#DCE5DC] overflow-hidden bg-[#E9F0EA] z-0",
                 ),
-                class_="lg:col-span-7 lg:sticky lg:top-24",
+                class_="lg:col-span-7 lg:sticky lg:top-24 min-w-0",
             ),
             div(
                 id="locator-station-list",
-                class_="lg:col-span-5 space-y-3 max-h-[640px] overflow-y-auto pr-1",
+                class_="lg:col-span-5 space-y-3 lg:max-h-[640px] lg:overflow-y-auto lg:pr-1 min-w-0",
             ),
             class_="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start",
         ),
         raw(f'<script id="locator-initial-data" type="application/json">{payload_json}</script>'),
-        class_="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-5",
+        class_="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-12 py-6 space-y-5 overflow-x-clip",
     )
 
     return render_page_shell(

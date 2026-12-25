@@ -374,7 +374,7 @@ def render_station_detail_page(
             page_title="Telemetry Unavailable — SortSense",
             description="SortSense station telemetry status page.",
             active_path="/find-bin",
-            content=main_el(*body_nodes, class_="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-4 space-y-5"),
+            content=main_el(*body_nodes, class_="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-12 py-5 space-y-5 overflow-x-clip"),
             current_user=current_user,
         )
 
@@ -400,7 +400,7 @@ def render_station_detail_page(
             page_title="Station Not Found — SortSense",
             description="SortSense campus recycling station lookup.",
             active_path="/find-bin",
-            content=main_el(*body_nodes, class_="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-4 space-y-5"),
+            content=main_el(*body_nodes, class_="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-12 py-5 space-y-5 overflow-x-clip"),
             current_user=current_user,
         )
 
@@ -426,7 +426,7 @@ def render_station_detail_page(
             href=directions_url,
             target="_blank",
             rel="noopener noreferrer",
-            class_="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold transition-colors shadow-xs",
+            class_="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold transition-colors shadow-xs",
         )
         if directions_url
         else button(
@@ -435,7 +435,7 @@ def render_station_detail_page(
             type="button",
             disabled=True,
             title="Directions unavailable",
-            class_="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border border-[#DCE5DC] bg-[#F5F7F5] text-xs font-semibold text-[#8A9890] cursor-not-allowed",
+            class_="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-full border border-[#DCE5DC] bg-[#F5F7F5] text-xs font-semibold text-[#8A9890] cursor-not-allowed",
         )
     )
 
@@ -446,7 +446,7 @@ def render_station_detail_page(
         hx_get=f"/ssr/stations/{sid_enc}/compartments",
         hx_target="#station-compartments-live",
         hx_swap="outerHTML",
-        class_="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F3F7F4] text-[#14532D] text-xs font-semibold transition-colors",
+        class_="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F3F7F4] text-[#14532D] text-xs font-semibold transition-colors",
     )
 
     mini_map = (
@@ -530,7 +530,7 @@ def render_station_detail_page(
         hero_card,
         render_station_compartments_fragment(station),
         notice,
-        class_="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-4 space-y-5",
+        class_="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-12 py-5 space-y-5 overflow-x-clip",
     )
 
     return render_page_shell(
@@ -540,7 +540,7 @@ def render_station_detail_page(
         content=content,
         current_user=current_user,
         include_leaflet=has_coords,
-        body_class="min-h-screen flex flex-col bg-[#F8F9F6] text-[#202A25]",
+        body_class="min-h-screen w-full flex flex-col bg-[#F8F9F6] text-[#202A25] overflow-x-clip",
         extra_scripts=_build_leaflet_init_js(station),
     )
 

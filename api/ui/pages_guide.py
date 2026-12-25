@@ -138,13 +138,13 @@ def _render_category_card(cat: Dict[str, Any]) -> Node:
                 span(f"Find {cat['name']} bin"),
                 icons.arrow_right(13),
                 href=f"/find-bin?category={slug}",
-                class_="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold transition-colors shadow-xs",
+                class_="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold transition-colors shadow-xs",
             ),
             a(
                 icons.map_pin(13),
                 span("View nearby stations"),
                 href="/find-bin",
-                class_="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F3F7F4] text-[#14532D] text-xs font-semibold transition-colors",
+                class_="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F3F7F4] text-[#14532D] text-xs font-semibold transition-colors",
             ),
             class_="flex flex-wrap items-center gap-2 pt-2 border-t border-[#EDF1ED]",
         ),
@@ -182,7 +182,7 @@ def _render_filter_pills(selected_slug: str, query: str) -> Node:
             hx_swap="outerHTML",
             hx_push_url=pill_url("all"),
             class_=(
-                "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold border transition-colors "
+                "inline-flex items-center gap-1.5 rounded-full min-h-[38px] px-3.5 py-1.5 text-xs font-semibold border transition-colors "
                 + (
                     "bg-[#14532D] border-[#14532D] text-white shadow-xs"
                     if all_active
@@ -211,7 +211,7 @@ def _render_filter_pills(selected_slug: str, query: str) -> Node:
                 hx_swap="outerHTML",
                 hx_push_url=pill_url(slug),
                 class_=(
-                    "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold border transition-colors "
+                    "inline-flex items-center gap-1.5 rounded-full min-h-[38px] px-3.5 py-1.5 text-xs font-semibold border transition-colors "
                     + (
                         "bg-[#14532D] border-[#14532D] text-white shadow-xs"
                         if is_active
@@ -246,7 +246,7 @@ def render_sorting_guide_results(
             h1(
                 "Know before you ",
                 span("throw.", class_="text-[#14532D]"),
-                class_="font-jakarta text-2xl sm:text-3xl font-bold leading-tight tracking-tight text-[#14231B]",
+                class_="font-jakarta text-2xl sm:text-3xl lg:text-4xl font-bold leading-tight tracking-tight text-[#14231B]",
             ),
             p(
                 "Search an item or filter by waste stream to check accepted examples, "
@@ -272,7 +272,7 @@ def render_sorting_guide_results(
                         hx_include="closest form",
                         class_="w-full min-w-0 bg-transparent text-xs text-[#1A2620] placeholder:text-[#8A9890] focus:outline-none",
                     ),
-                    class_="flex-1 min-w-0 md:max-w-sm h-9 px-3 rounded-xl border border-[#DCE5DC] bg-[#F8F9F6] focus-within:bg-white focus-within:border-[#14532D] focus-within:ring-2 focus-within:ring-[#14532D]/10 flex items-center gap-2 transition",
+                    class_="flex-1 min-w-0 md:max-w-sm h-10 px-3 rounded-xl border border-[#DCE5DC] bg-[#F8F9F6] focus-within:bg-white focus-within:border-[#14532D] focus-within:ring-2 focus-within:ring-[#14532D]/10 flex items-center gap-2 transition",
                 ),
                 action="/sorting-guide",
                 method="get",
@@ -329,7 +329,7 @@ def render_sorting_guide_page(
     """Render the full /sorting-guide SSR HTML document."""
     content = main_el(
         render_sorting_guide_results(query=query, category=category),
-        class_="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-5 space-y-5",
+        class_="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-12 py-6 space-y-5 overflow-x-clip",
     )
     return render_page_shell(
         page_title="Campus Sorting Guide — SortSense",
@@ -337,6 +337,6 @@ def render_sorting_guide_page(
         active_path="/sorting-guide",
         content=content,
         current_user=current_user,
-        body_class="min-h-screen flex flex-col bg-[#F8F9F6] text-[#202A25]",
+        body_class="min-h-screen w-full flex flex-col bg-[#F8F9F6] text-[#202A25] overflow-x-clip",
     )
 

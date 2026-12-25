@@ -369,16 +369,16 @@ _DASHBOARD_JS = r"""
               '<span class="text-xs font-bold text-[#14231B]">Record Bin Emptying</span>' +
               '<span class="text-[11px] text-[#617067]">Logs to bin_emptying_events &amp; resets fill to 0%</span>' +
             '</div>' +
-            '<div class="flex flex-wrap items-center gap-2">' +
-              '<select id="ov-empty-target" class="h-9 px-3 rounded-xl border border-[#DCE5DC] bg-white text-xs font-semibold text-[#14231B]">' +
+            '<div class="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">' +
+              '<select id="ov-empty-target" class="w-full sm:w-auto h-10 px-3 rounded-xl border border-[#DCE5DC] bg-white text-xs font-semibold text-[#14231B]">' +
                 '<option value="all"' + (state.emptyTarget === 'all' ? ' selected' : '') + '>All Compartments</option>' +
                 '<option value="plastic"' + (state.emptyTarget === 'plastic' ? ' selected' : '') + '>Plastic Only</option>' +
                 '<option value="paper"' + (state.emptyTarget === 'paper' ? ' selected' : '') + '>Paper Only</option>' +
                 '<option value="metal"' + (state.emptyTarget === 'metal' ? ' selected' : '') + '>Metal Only</option>' +
                 '<option value="general"' + (state.emptyTarget === 'general' ? ' selected' : '') + '>General Waste Only</option>' +
               '</select>' +
-              '<input id="ov-empty-notes" type="text" value="' + esc(state.emptyNotes) + '" placeholder="Optional maintenance notes..." class="flex-1 min-w-[180px] h-9 px-3 rounded-xl border border-[#DCE5DC] bg-white text-xs text-[#202A25]" />' +
-              '<button type="button" id="ov-empty-submit" class="h-9 px-4 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold transition-colors">Confirm Emptying</button>' +
+              '<input id="ov-empty-notes" type="text" value="' + esc(state.emptyNotes) + '" placeholder="Optional maintenance notes..." class="w-full sm:flex-1 sm:min-w-[160px] h-10 px-3 rounded-xl border border-[#DCE5DC] bg-white text-xs text-[#202A25]" />' +
+              '<button type="button" id="ov-empty-submit" class="w-full sm:w-auto h-10 px-5 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold transition-colors">Confirm Emptying</button>' +
             '</div>' +
           '</div>' +
         '</section>';
@@ -1442,7 +1442,7 @@ def render_dashboard_page(
                 data_dash_tab=tab_id,
                 aria_selected="true" if tab_id == "overview" else "false",
                 class_=(
-                    "inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors "
+                    "inline-flex items-center gap-1.5 rounded-full min-h-[38px] px-3.5 py-1.5 text-xs font-semibold transition-colors "
                     + (
                         "bg-[#14532D] text-white shadow-xs"
                         if tab_id == "overview"
@@ -1506,16 +1506,16 @@ def render_dashboard_page(
                         option("All Stations (0)" if is_admin else "My Work Area (0)", value="all"),
                         id="dash-station-filter",
                         aria_label="Filter by station",
-                        class_="h-10 px-3.5 rounded-full border border-[#DCE5DC] bg-[#F8F9F6] hover:bg-white text-xs font-semibold text-[#1A2620] focus:outline-none focus:border-[#14532D]",
+                        class_="w-full sm:w-auto max-w-full h-10 px-3.5 rounded-full border border-[#DCE5DC] bg-[#F8F9F6] hover:bg-white text-xs font-semibold text-[#1A2620] focus:outline-none focus:border-[#14532D]",
                     ),
                     button(
                         icons.refresh_cw(14),
                         span("Refresh"),
                         id="dash-refresh-btn",
                         type="button",
-                        class_="inline-flex items-center gap-1.5 h-10 px-4 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F3F7F4] text-xs font-semibold text-[#14532D] transition-colors",
+                        class_="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F3F7F4] text-xs font-semibold text-[#14532D] transition-colors shrink-0",
                     ),
-                    class_="flex flex-wrap items-center gap-2.5 shrink-0",
+                    class_="flex flex-wrap items-center gap-2.5 w-full lg:w-auto lg:shrink-0",
                 ),
                 class_="flex flex-col lg:flex-row lg:items-center justify-between gap-4",
             ),
@@ -1536,7 +1536,7 @@ def render_dashboard_page(
         ),
         div(id="station-crud-modal", class_="hidden"),
         raw(f'<script id="dashboard-boot-data" type="application/json">{boot_json}</script>'),
-        class_="flex-1 w-full max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5",
+        class_="flex-1 w-full max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-10 py-6 space-y-5 overflow-x-clip",
     )
 
     return render_page_shell(

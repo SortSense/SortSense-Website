@@ -159,20 +159,20 @@ def _render_walkthrough_stage_body(
                         ),
                         class_="w-full h-full relative flex items-center justify-center",
                     ),
-                    class_="h-44 relative flex items-center justify-center rounded-xl border border-dashed border-[#D8ED8F]/25",
+                    class_="flex-1 min-h-[172px] relative flex items-center justify-center rounded-xl border border-dashed border-[#D8ED8F]/25",
                     style="background: radial-gradient(circle at center, rgba(30,65,48,0.6) 0%, rgba(13,29,21,0.95) 70%)",
                 ),
-                class_="bg-[#13241B] rounded-2xl p-4 sm:p-5 text-white border border-[#233E30]",
+                class_="flex-1 flex flex-col bg-[#13241B] rounded-2xl p-4 sm:p-5 text-white border border-[#233E30]",
             ),
             div(
-                strong("Separate Optical Scanning Console", class_="block text-xs text-[#176B45] mb-0.5"),
+                strong("Separate Optical Scanning Console", class_="block text-xs text-[#176B45] mb-1"),
                 p(
                     "Hold the item briefly in the camera area beside the bins. Instant vision inference classifies it before disposal.",
                     class_="text-[11px] text-[#65736A] leading-relaxed m-0",
                 ),
-                class_="px-4 py-3 bg-[#F6F8F6] rounded-xl border border-[#E1E8E1]",
+                class_="shrink-0 px-4 py-3.5 bg-[#F6F8F6] rounded-xl border border-[#E1E8E1]",
             ),
-            class_="flex-1 flex flex-col justify-between gap-4 animate-fade-in",
+            class_="flex-1 min-h-0 flex flex-col justify-between gap-4 animate-fade-in",
         )
 
     if step_id == "guide":
@@ -242,14 +242,14 @@ def _render_walkthrough_stage_body(
             ),
             div(*bin_cards, class_="grid grid-cols-2 sm:grid-cols-4 gap-2.5"),
             div(
-                strong("Simple Physical Cueing", class_="block text-xs text-[#176B45] mb-0.5"),
+                strong("Simple Physical Cueing", class_="block text-xs text-[#176B45] mb-1"),
                 p(
                     "No moving robotic parts. Four ordinary bins equipped with internal ToF fill sensors and wall-mounted LEDs for instant clarity.",
                     class_="text-[11px] text-[#65736A] leading-relaxed m-0",
                 ),
-                class_="px-4 py-3 bg-[#F6F8F6] rounded-xl border border-[#E1E8E1]",
+                class_="shrink-0 px-4 py-3.5 bg-[#F6F8F6] rounded-xl border border-[#E1E8E1]",
             ),
-            class_="flex-1 flex flex-col justify-between gap-4 animate-fade-in",
+            class_="flex-1 min-h-0 flex flex-col justify-between gap-4 animate-fade-in",
         )
 
     fill_levels = (primary_raw or {}).get("fill_levels") or {}
@@ -295,7 +295,7 @@ def _render_walkthrough_stage_body(
                     class_="h-2 bg-[#E5EBE6] rounded overflow-hidden",
                 ),
                 span(badge_txt, class_=f"text-[10px] font-bold text-right {badge_cls}"),
-                class_="grid grid-cols-[8px_60px_1fr_98px] items-center gap-2.5 text-[11px]",
+                class_="grid grid-cols-[8px_52px_1fr_84px] sm:grid-cols-[8px_60px_1fr_98px] items-center gap-2 sm:gap-2.5 text-[11px]",
             )
         )
 
@@ -419,25 +419,25 @@ def render_home_walkthrough(
                 class_="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#14532D] bg-[#EEF6F1] px-3 py-1.5 rounded-lg",
             ),
             span(f"Step {step_index} of 3", class_="text-[11px] font-bold text-[#65736A] shrink-0"),
-            class_="flex items-center justify-between gap-3 pb-3.5 mb-4 border-b border-[#E8EFE9] shrink-0",
+            class_="flex flex-wrap items-center justify-between gap-2 pb-3.5 mb-4 border-b border-[#E8EFE9] shrink-0",
         ),
         _render_walkthrough_stage_body(step_id, primary_raw, primary_norm),
         role="tabpanel",
         id=f"panel-{step_id}",
         aria_labelledby=f"tab-{step_id}",
-        class_="min-h-[460px] lg:h-[460px] w-full flex flex-col justify-between rounded-2xl border border-[#DCE5DC] bg-white p-6 shadow-[0_12px_32px_rgba(20,60,40,0.04)] overflow-hidden",
+        class_="walkthrough-col h-full lg:h-[510px] w-full flex flex-col rounded-2xl border border-[#DCE5DC] bg-white p-5 sm:p-6 pb-6 sm:pb-7 shadow-[0_12px_32px_rgba(20,60,40,0.04)]",
     )
 
     return div(
         div(
             *tab_nodes,
-            class_="flex flex-col justify-between gap-4 lg:h-[460px]",
+            class_="walkthrough-col flex flex-col justify-between gap-4 h-full lg:h-[510px]",
             role="tablist",
             aria_label="SortSense workflow steps",
         ),
         stage_card,
         id="home-walkthrough-shell",
-        class_="grid grid-cols-1 lg:grid-cols-2 lg:items-stretch gap-6",
+        class_="grid grid-cols-1 lg:grid-cols-2 items-stretch gap-6",
     )
 
 
@@ -607,7 +607,7 @@ def render_home_category_showcase(selected_slug: str = "plastic") -> Node:
         ),
         detail_panel,
         id="home-category-showcase",
-        class_="max-w-6xl mx-auto rounded-2xl border border-[#DCE5DC] bg-white shadow-[0_10px_28px_rgba(20,83,45,0.04)] overflow-hidden grid grid-cols-1 lg:grid-cols-12",
+        class_="w-full rounded-2xl border border-[#DCE5DC] bg-white shadow-[0_10px_28px_rgba(20,83,45,0.04)] overflow-hidden grid grid-cols-1 lg:grid-cols-12",
     )
 
 
@@ -657,33 +657,33 @@ def render_home_page(
                     br(),
                     "has its ",
                     span("place.", class_="text-[#2E8A57]"),
-                    class_="mt-3 font-jakarta text-4xl sm:text-[44px] lg:text-[50px] font-extrabold leading-[1.08] tracking-tight text-[#14231B]",
+                    class_="mt-3 font-jakarta text-3xl sm:text-4xl lg:text-5xl font-extrabold leading-[1.08] tracking-tight text-[#14231B]",
                 ),
                 p(
                     "One clear system for knowing what goes where—and where to find "
                     "the right bin nearby on campus.",
-                    class_="mt-4 text-sm sm:text-[15px] text-[#5B6B62] leading-relaxed max-w-md",
+                    class_="mt-4 text-sm sm:text-base text-[#5B6B62] leading-relaxed max-w-md",
                 ),
                 div(
                     a(
                         span("Find a Bin"),
                         icons.arrow_right(15),
                         href="/find-bin",
-                        class_="inline-flex items-center justify-center gap-2 h-10 px-5 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs sm:text-sm font-semibold shadow-sm transition-all duration-200 hover:-translate-y-0.5",
+                        class_="inline-flex items-center justify-center gap-2 min-h-[44px] px-6 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white text-sm font-semibold shadow-sm transition-all duration-200 hover:-translate-y-0.5",
                     ),
                     a(
                         span("See how it works"),
                         icons.arrow_down(14),
                         href="#process",
-                        class_="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-[#14532D] hover:text-[#0F3F22] px-2.5 py-1.5 rounded-full hover:bg-[#EAF3ED]/70 transition-colors",
+                        class_="inline-flex items-center justify-center gap-1.5 min-h-[44px] text-sm font-medium text-[#14532D] hover:text-[#0F3F22] px-3.5 rounded-full hover:bg-[#EAF3ED]/70 transition-colors",
                     ),
-                    class_="mt-6 flex flex-wrap items-center gap-4",
+                    class_="mt-6 flex flex-wrap items-center gap-3 sm:gap-4",
                 ),
                 div(
                     span(icons.check(13, "text-[#2E8A57]"), "No account needed", class_="inline-flex items-center gap-1.5"),
                     span(icons.check(13, "text-[#2E8A57]"), "Public campus access", class_="inline-flex items-center gap-1.5"),
                     span(icons.check(13, "text-[#2E8A57]"), "Live bin telemetry", class_="inline-flex items-center gap-1.5"),
-                    class_="mt-5 flex flex-wrap items-center gap-4 text-xs font-medium text-[#5E6E65]",
+                    class_="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs font-medium text-[#5E6E65]",
                 ),
                 class_="w-full min-w-0",
             ),
@@ -702,7 +702,7 @@ def render_home_page(
                         span(class_="h-1.5 w-1.5 rounded-full bg-[#14532D] animate-pulse"),
                         icons.signal_icon(12),
                         span("Live Campus Telemetry"),
-                        class_="absolute top-3.5 right-3.5 inline-flex items-center gap-1.5 rounded-full bg-[#D8ED8F] px-3 py-1 text-[11px] font-bold text-[#0F3F22] shadow-sm",
+                        class_="absolute top-3 right-3 sm:top-3.5 sm:right-3.5 inline-flex items-center gap-1.5 rounded-full bg-[#D8ED8F] px-3 py-1 text-[11px] font-bold text-[#0F3F22] shadow-sm",
                     ),
                     div(
                         span(
@@ -728,17 +728,17 @@ def render_home_page(
                             icons.arrow_right(14),
                             href=hero_href,
                             aria_label=f"Inspect live station details for {hero_name}",
-                            class_="h-8 w-8 rounded-lg bg-[#EEF5F0] hover:bg-[#14532D] text-[#14532D] hover:text-white border border-[#DCE6DF] flex items-center justify-center shrink-0 transition-colors",
+                            class_="h-9 w-9 rounded-lg bg-[#EEF5F0] hover:bg-[#14532D] text-[#14532D] hover:text-white border border-[#DCE6DF] flex items-center justify-center shrink-0 transition-colors",
                         ),
-                        class_="absolute bottom-3.5 left-3.5 right-3.5 sm:right-auto sm:min-w-[290px] sm:max-w-[360px] rounded-xl bg-white/95 backdrop-blur-md border border-black/10 p-3 shadow-lg flex items-center gap-3",
+                        class_="absolute bottom-3 left-3 right-3 sm:bottom-3.5 sm:left-3.5 sm:right-auto sm:min-w-[290px] sm:max-w-[360px] rounded-xl bg-white/95 backdrop-blur-md border border-black/10 p-3 shadow-lg flex items-center gap-3",
                     ),
-                    class_="relative h-[340px] sm:h-[380px] lg:h-[410px] w-full rounded-2xl overflow-hidden bg-[#DCE6DC] border border-black/5 shadow-[0_18px_42px_rgba(15,52,38,0.11)]",
+                    class_="relative h-[300px] sm:h-[380px] lg:h-[430px] w-full rounded-2xl overflow-hidden bg-[#DCE6DC] border border-black/5 shadow-[0_18px_42px_rgba(15,52,38,0.11)]",
                 ),
                 class_="w-full min-w-0",
             ),
-            class_="relative z-10 grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-12 items-center w-full",
+            class_="relative z-10 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-12 grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-12 items-center",
         ),
-        class_="relative w-full max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-6 lg:pt-6 lg:pb-8",
+        class_="relative w-full flex-1 flex items-center py-8 sm:py-10 lg:py-12",
         aria_label="Introduction",
     )
 
@@ -746,44 +746,70 @@ def render_home_page(
     st_count = total_active_stations if total_active_stations > 0 else len(stations)
     stat_band = section(
         div(
-            p("SortSense turns live campus sensing into ", strong("one clear next step.")),
-            div(
-                span(strong(_two_digits(cat_count)), f" waste {'category' if cat_count == 1 else 'categories'}"),
-                span(strong(_two_digits(st_count)), f" active {'station' if st_count == 1 else 'stations'}"),
-                span(strong("01"), " mission"),
+            p(
+                "SortSense turns live campus sensing into ",
+                strong("one clear next step.", class_="text-white font-semibold"),
+                class_="m-0 text-sm text-[#BDD0C6] leading-relaxed",
             ),
-            class_="page-width",
+            div(
+                div(
+                    strong(_two_digits(cat_count), class_="font-display text-xl sm:text-2xl font-extrabold text-[#D8ED8F] leading-none"),
+                    span(f"waste {'category' if cat_count == 1 else 'categories'}", class_="text-[11px] sm:text-xs text-[#A8C0B4]"),
+                    class_="flex flex-col sm:flex-row sm:items-baseline gap-0.5 sm:gap-1.5",
+                ),
+                div(
+                    strong(_two_digits(st_count), class_="font-display text-xl sm:text-2xl font-extrabold text-[#D8ED8F] leading-none"),
+                    span(f"active {'station' if st_count == 1 else 'stations'}", class_="text-[11px] sm:text-xs text-[#A8C0B4]"),
+                    class_="flex flex-col sm:flex-row sm:items-baseline gap-0.5 sm:gap-1.5",
+                ),
+                div(
+                    strong("01", class_="font-display text-xl sm:text-2xl font-extrabold text-[#D8ED8F] leading-none"),
+                    span("mission", class_="text-[11px] sm:text-xs text-[#A8C0B4]"),
+                    class_="flex flex-col sm:flex-row sm:items-baseline gap-0.5 sm:gap-1.5",
+                ),
+                class_="grid grid-cols-3 sm:flex sm:flex-wrap items-baseline gap-4 sm:gap-9 shrink-0",
+            ),
+            class_="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-12 flex flex-col md:flex-row md:items-center justify-between gap-4 md:gap-8",
         ),
-        class_="renew-stat-band",
+        class_="renew-stat-band w-full bg-[#0F4C35] text-white py-6 sm:py-7 shrink-0",
         aria_label="System statistics",
+    )
+
+    above_fold_hero = div(
+        hero_section,
+        stat_band,
+        class_="hero-viewport-shell w-full min-h-[calc(100svh-68px)] md:min-h-[calc(100svh-82px)] flex flex-col justify-between bg-[#F7F8F4]",
     )
 
     process_section = section(
         div(
             div(
-                span("01", class_="font-jakarta text-xs font-extrabold text-[#97A69D] pt-1"),
                 div(
-                    span(i_el(), "From confusion to confidence", class_="renew-kicker"),
-                    h2(
-                        "A simpler path from item to bin.",
-                        class_="mt-1.5 font-jakarta text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight text-[#14231B]",
+                    span("01", class_="font-jakarta text-xs font-extrabold text-[#97A69D] pt-1"),
+                    div(
+                        span(i_el(), "From confusion to confidence", class_="renew-kicker"),
+                        h2(
+                            "A simpler path from item to bin.",
+                            class_="mt-1.5 font-jakarta text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight leading-tight text-[#14231B]",
+                        ),
                     ),
+                    class_="flex items-start gap-4",
                 ),
-                class_="flex items-start gap-4",
+                p(
+                    "The physical station guides sorting in person. The web app helps you locate available bins before you walk.",
+                    class_="text-xs sm:text-sm text-[#65736A] max-w-sm leading-relaxed",
+                ),
+                class_="flex flex-col lg:flex-row lg:items-end justify-between gap-4 mb-8 sm:mb-10",
             ),
-            p(
-                "The physical station guides sorting in person. The web app helps you locate available bins before you walk.",
-                class_="text-xs sm:text-sm text-[#65736A] max-w-sm leading-relaxed",
+            render_home_walkthrough(
+                active_step=active_step,
+                primary_raw=primary_raw,
+                primary_norm=primary_norm,
             ),
-            class_="flex flex-col lg:flex-row lg:items-end justify-between gap-4 mb-10",
-        ),
-        render_home_walkthrough(
-            active_step=active_step,
-            primary_raw=primary_raw,
-            primary_norm=primary_norm,
+            class_="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-12",
         ),
         id="process",
-        class_="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-14",
+        class_="w-full bg-[#F7F8F4] py-14 sm:py-16 lg:py-20",
         aria_label="How SortSense Works",
     )
 
@@ -799,13 +825,13 @@ def render_home_page(
                 div(
                     class_="absolute inset-0 bg-gradient-to-t from-[#0D3A20]/50 via-transparent to-transparent pointer-events-none"
                 ),
-                class_="relative w-full h-[280px] sm:h-[320px] lg:h-[360px] rounded-2xl overflow-hidden shadow-lg border border-white/10",
+                class_="relative w-full h-[260px] sm:h-[320px] lg:h-[360px] rounded-2xl overflow-hidden shadow-lg border border-white/10",
             ),
             div(
                 span(i_el(), "Useful technology, quietly working", class_="renew-kicker light"),
                 h2(
                     "Not another dashboard. A better decision.",
-                    class_="font-jakarta text-2xl sm:text-3xl lg:text-[34px] font-extrabold tracking-tight leading-tight text-white",
+                    class_="font-jakarta text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight leading-tight text-white",
                 ),
                 p(
                     "SortSense brings the information people actually need to the surface: "
@@ -844,84 +870,89 @@ def render_home_page(
                         span("Explore the locator"),
                         icons.arrow_right(14),
                         href="/find-bin",
-                        class_="inline-flex items-center gap-1.5 text-xs font-bold text-[#D8ED8F] hover:text-white transition-colors",
+                        class_="inline-flex items-center gap-1.5 text-xs font-bold text-[#D8ED8F] hover:text-white transition-colors py-1",
                     ),
                     class_="pt-1",
                 ),
-                class_="space-y-4",
+                class_="space-y-4 min-w-0",
             ),
-            class_="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-12 items-center",
+            class_="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-12 grid grid-cols-1 lg:grid-cols-2 gap-8 sm:gap-10 lg:gap-12 items-center",
         ),
-        class_="bg-[#14532D] text-white py-14 lg:py-16",
+        class_="w-full bg-[#14532D] text-white py-14 sm:py-16 lg:py-20",
         aria_label="Philosophy",
     )
 
     category_section = section(
         div(
             div(
-                span("02", class_="font-jakarta text-xs font-extrabold text-[#97A69D] pt-1"),
                 div(
-                    span(i_el(), "Start with the item", class_="renew-kicker"),
-                    h2(
-                        "What are you holding?",
-                        class_="mt-1.5 font-jakarta text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight text-[#14231B]",
+                    span("02", class_="font-jakarta text-xs font-extrabold text-[#97A69D] pt-1"),
+                    div(
+                        span(i_el(), "Start with the item", class_="renew-kicker"),
+                        h2(
+                            "What are you holding?",
+                            class_="mt-1.5 font-jakarta text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight leading-tight text-[#14231B]",
+                        ),
                     ),
+                    class_="flex items-start gap-4",
                 ),
-                class_="flex items-start gap-4",
+                a(
+                    span("Full sorting guide"),
+                    icons.arrow_right(14),
+                    href="/sorting-guide",
+                    class_="inline-flex items-center gap-1.5 text-xs font-bold text-[#14532D] hover:text-[#0F3F22] transition-colors py-1",
+                ),
+                class_="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-7",
             ),
-            a(
-                span("Full sorting guide"),
-                icons.arrow_right(14),
-                href="/sorting-guide",
-                class_="inline-flex items-center gap-1.5 text-xs font-bold text-[#14532D] hover:text-[#0F3F22] transition-colors",
-            ),
-            class_="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-7",
+            render_home_category_showcase(selected_slug=selected_category),
+            class_="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-12",
         ),
-        render_home_category_showcase(selected_slug=selected_category),
         id="holding",
-        class_="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-14 lg:py-16",
+        class_="w-full bg-[#F7F8F4] py-14 sm:py-16 lg:py-20",
         aria_label="Category sorting preview",
     )
 
-    final_cta = div(
-        section(
+    final_cta = section(
+        div(
             div(
-                span(
-                    span(class_="h-[2px] w-4 rounded-full bg-current"),
-                    "The next right choice is nearby",
-                    class_="inline-flex items-center gap-2 text-[11px] font-semibold tracking-wider uppercase text-[#D8ED8F]",
+                div(
+                    span(
+                        span(class_="h-[2px] w-4 rounded-full bg-current"),
+                        "The next right choice is nearby",
+                        class_="inline-flex items-center gap-2 text-[11px] font-semibold tracking-wider uppercase text-[#D8ED8F]",
+                    ),
+                    h2(
+                        "Ready to find your bin?",
+                        class_="font-jakarta text-xl sm:text-2xl font-bold leading-tight mt-1 text-white",
+                    ),
+                    class_="min-w-0",
                 ),
-                h2(
-                    "Ready to find your bin?",
-                    class_="font-jakarta text-xl sm:text-2xl font-bold leading-tight mt-1 text-white",
+                p(
+                    "Choose a waste category, compare real-time availability, and open "
+                    "directions to an active station across campus.",
+                    class_="text-xs sm:text-sm text-[#B8CFC3] leading-relaxed max-w-md",
                 ),
-                class_="min-w-0",
+                a(
+                    span("Find a Bin"),
+                    icons.arrow_right(15),
+                    href="/find-bin",
+                    class_="shrink-0 inline-flex items-center justify-center gap-2 min-h-[44px] px-6 rounded-full bg-[#D8ED8F] hover:bg-[#CBE578] text-[#0F3F22] text-sm font-semibold shadow-xs transition-all duration-200 hover:-translate-y-0.5 whitespace-nowrap",
+                ),
+                class_="rounded-2xl bg-[#10442B] text-white px-6 py-7 sm:px-8 sm:py-8 shadow-[0_12px_30px_rgba(16,68,43,0.14)] flex flex-col lg:flex-row lg:items-center justify-between gap-5",
             ),
-            p(
-                "Choose a waste category, compare real-time availability, and open "
-                "directions to an active station across campus.",
-                class_="text-xs sm:text-sm text-[#B8CFC3] leading-relaxed max-w-md",
-            ),
-            a(
-                span("Find a Bin"),
-                icons.arrow_right(15),
-                href="/find-bin",
-                class_="shrink-0 inline-flex items-center justify-center gap-2 h-10 px-5 rounded-full bg-[#D8ED8F] hover:bg-[#CBE578] text-[#0F3F22] text-xs sm:text-sm font-semibold shadow-xs transition-all duration-200 hover:-translate-y-0.5 whitespace-nowrap",
-            ),
-            class_="rounded-2xl bg-[#10442B] text-white px-6 py-7 sm:px-8 sm:py-8 shadow-[0_12px_30px_rgba(16,68,43,0.14)] flex flex-col lg:flex-row lg:items-center justify-between gap-5",
-            aria_label="Call to action",
+            class_="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-12",
         ),
-        class_="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pb-12",
+        class_="w-full bg-[#F7F8F4] pb-14 sm:pb-16",
+        aria_label="Call to action",
     )
 
     content = main_el(
-        hero_section,
-        stat_band,
+        above_fold_hero,
         process_section,
         philosophy_section,
         category_section,
         final_cta,
-        class_="flex-1",
+        class_="flex-1 w-full overflow-x-clip",
     )
 
     return render_page_shell(

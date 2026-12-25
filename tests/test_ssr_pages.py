@@ -490,14 +490,30 @@ class TestWalkthroughGoogleMapsAndSql42804:
             res = client.get(f"/ssr/home/walkthrough?step={step}")
             assert res.status_code == 200
             html = res.text
-            assert "lg:grid-cols-2" in html
-            assert "lg:h-[460px]" in html
+            assert "grid-cols-1 lg:grid-cols-2 items-stretch" in html
+            assert "lg:h-[510px]" in html
+            assert "pb-6 sm:pb-7" in html
+            assert "flex flex-col justify-between gap-4 h-full lg:h-[510px]" in html
             assert "lg:col-span-5" not in html
             assert "lg:col-span-7" not in html
             assert f'id="panel-{step}"' in html
 
         guide_html = client.get("/ssr/home/walkthrough?step=guide").text
         assert "Simple Physical Cueing" in guide_html
+
+    def test_home_full_viewport_hero_and_responsive_shell(self):
+        res = client.get("/", headers={"Accept": "text/html"})
+        assert res.status_code == 200
+        html = res.text
+        # FIX 1: full-bleed sections + flush full-viewport hero/stats bar
+        assert "min-h-[calc(100svh-68px)] md:min-h-[calc(100svh-82px)] flex flex-col justify-between" in html
+        assert "renew-stat-band w-full bg-[#0F4C35]" in html
+        assert "overflow-x: clip;" in html
+        # FIX 3: responsive typography, hamburger menu, and mobile-safe layout
+        assert "text-3xl sm:text-4xl lg:text-5xl" in html
+        assert 'id="mobile-menu-toggle"' in html
+        assert 'id="primary-nav"' in html
+        assert "overflow-x-clip" in html
 
     def test_google_maps_directions_url_validation_fallback_and_place_id(self):
         from api.services.locator import build_google_maps_directions_url
@@ -567,8 +583,17 @@ class TestWalkthroughGoogleMapsAndSql42804:
             Path("supabase/migrations/20261225_fix_janitor_rpc_text_casts.sql"),
         ):
             sql = sql_path.read_text(encoding="utf-8")
-            assert "ARRAY_AGG(s.station_code::TEXT ORDER BY s.station_code::TEXT)" in sql
-            assert "::TEXT[] AS assigned_station_codes" in sql
-            assert "ARRAY_AGG(s.station_code ORDER BY s.station_code)" not in sql
+            exec_sql = "\n".join(
+                line for line in sql.splitlines() if not line.lstrip().startswith("--")
+            )
+            # 42804 fix preserved
+            assert "ARRAY_AGG(s.station_code::TEXT ORDER BY s.station_code::TEXT)" in exec_sql
+            assert "::TEXT[] AS assigned_station_codes" in exec_sql
+            assert "ARRAY_AGG(s.station_code ORDER BY s.station_code)" not in exec_sql
+            # 42702 fix: no ambiguous ON CONFLICT (user_id, station_id) and variable_conflict set
+            assert "ON CONFLICT (user_id, station_id)" not in exec_sql
+            assert "#variable_conflict use_column" in exec_sql
+            assert "WHERE existing.user_id = p_janitor_user_id" in exec_sql
+            assert "ORDER BY 5 DESC, 2 ASC" in exec_sql
 
 
