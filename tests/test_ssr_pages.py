@@ -200,6 +200,14 @@ class TestPurePythonLoginFindBinAndDashboard:
         assert "destination_place_id" in html
         assert "openstreetmap.org/directions" not in html
         assert "locator-initial-data" in html
+        # FIX 1: docked non-overlapping navbar + scrollable list padding & edge masks
+        assert "site-header header-docked" in html
+        assert 'id="locator-filter-bar"' in html
+        assert "scroll-pt-3 scroll-pb-7" in html
+        assert "pt-3 pb-7 px-1.5 sm:px-2" in html
+        assert "lg:h-[calc(100vh-285px)]" in html
+        assert "pointer-events-none" in html
+        assert "relative z-0 isolate" in html
 
     def test_login_page_and_sign_in_flow(self):
         fresh = TestClient(app)
@@ -282,6 +290,24 @@ class TestPurePythonLoginFindBinAndDashboard:
         assert "Staff Areas" in dash_admin.text
         assert "Analytics" in dash_admin.text
         assert "Disposal History" in dash_admin.text
+        # FIX 2: compact grouped searchable overview station switcher (replaces wrapped pill wall)
+        assert "site-header header-docked" in dash_admin.text
+        assert "ov-station-switcher" in dash_admin.text
+        assert "ov-station-search" in dash_admin.text
+        assert "ov-station-prev" in dash_admin.text
+        assert "ov-station-next" in dash_admin.text
+        assert "Academic & Shared" in dash_admin.text
+        assert "Dormitories" in dash_admin.text
+        assert "Test / Other" in dash_admin.text
+        assert "stationPills" not in dash_admin.text
+        # FIX 3: compact scrollable Station & Hierarchy Registry with sticky header & search/filters
+        assert 'id="reg-search"' in dash_admin.text
+        assert "data-reg-filter" in dash_admin.text
+        assert "max-h-[420px] overflow-y-auto overflow-x-auto" in dash_admin.text
+        assert "sticky top-0 z-10 bg-white" in dash_admin.text
+        assert "h-9 w-12 rounded-lg" in dash_admin.text
+        assert "truncate max-w-[250px]" in dash_admin.text
+        assert "text-[11px] font-semibold text-[#176B45] whitespace-nowrap shrink-0" in dash_admin.text
 
         # Already-signed-in staff visiting /login redirects straight to /dashboard
         login_redir = admin_client.get("/login", follow_redirects=False)
@@ -517,7 +543,7 @@ class TestWalkthroughGoogleMapsAndSql42804:
         assert res.status_code == 200
         html = res.text
         # FIX 1: full-bleed sections + flush full-viewport hero/stats bar
-        assert "min-h-[calc(100svh-68px)] md:min-h-[calc(100svh-82px)] flex flex-col justify-between" in html
+        assert "min-h-[calc(100svh-68px)] md:min-h-[calc(100svh-76px)] flex flex-col justify-between" in html
         assert "renew-stat-band w-full bg-[#0F4C35]" in html
         assert "overflow-x: clip;" in html
         # FIX 3: responsive typography, hamburger menu, and mobile-safe layout

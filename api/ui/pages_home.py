@@ -778,7 +778,7 @@ def render_home_page(
     above_fold_hero = div(
         hero_section,
         stat_band,
-        class_="hero-viewport-shell w-full min-h-[calc(100svh-68px)] md:min-h-[calc(100svh-82px)] flex flex-col justify-between bg-[#F7F8F4]",
+        class_="hero-viewport-shell w-full min-h-[calc(100svh-68px)] md:min-h-[calc(100svh-76px)] flex flex-col justify-between bg-[#F7F8F4]",
     )
 
     process_section = section(

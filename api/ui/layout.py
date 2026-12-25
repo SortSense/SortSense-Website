@@ -83,22 +83,29 @@ img, svg { max-width: 100%; }
 @media (min-width: 640px) { .page-width { padding-inline: 1.5rem; } }
 @media (min-width: 1024px) { .page-width { padding-inline: 3rem; } }
 .site-header-wrapper {
-  position: sticky; top: 0; z-index: 1000; width: 100%; height: 82px;
-  display: flex; align-items: flex-start; justify-content: center;
+  position: sticky; top: 0; z-index: 1050; width: 100%; height: 76px;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
   pointer-events: none; transition: height 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .site-header {
-  pointer-events: auto; width: 100%; height: 82px; display: flex; align-items: center;
-  position: relative; background: rgba(247, 248, 244, 0.94);
-  border-bottom: 1px solid rgba(225, 232, 225, 0.85);
+  pointer-events: auto; width: 100%; height: 76px; display: flex; align-items: center;
+  position: relative; background: rgba(247, 248, 244, 0.96);
+  border-bottom: 1px solid rgba(225, 232, 225, 0.9);
   backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
   transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .site-header.is-scrolled {
-  margin-top: 10px; height: 60px; max-width: min(1040px, calc(100% - 24px));
-  border-radius: 9999px; background: rgba(255, 255, 255, 0.94);
+  margin-top: 8px; height: 60px; max-width: min(1040px, calc(100% - 24px));
+  border-radius: 9999px; background: rgba(255, 255, 255, 0.96);
   border: 1px solid rgba(225, 232, 225, 0.95);
   box-shadow: 0 12px 34px rgba(15, 76, 53, 0.08), 0 2px 6px rgba(0, 0, 0, 0.03);
+}
+.site-header.header-docked.is-scrolled {
+  margin-top: 0; height: 76px; max-width: 100%;
+  border-radius: 0; background: rgba(247, 248, 244, 0.98);
+  border: 0; border-bottom: 1px solid rgba(225, 232, 225, 0.95);
+  box-shadow: 0 4px 16px rgba(15, 76, 53, 0.04);
 }
 .logo { display: inline-flex; align-items: center; gap: 8px; color: var(--forest); text-decoration: none; }
 .logo-symbol { width: 30px; height: 30px; flex: 0 0 auto; }
@@ -119,7 +126,7 @@ img, svg { max-width: 100%; }
   .site-nav { position: absolute; left: 50%; transform: translateX(-50%); }
 }
 @media (max-width: 767px) {
-  .site-header-wrapper, .site-header { height: 68px; }
+  .site-header-wrapper, .site-header, .site-header.header-docked.is-scrolled { height: 68px; }
   .site-nav {
     display: none; position: absolute; top: calc(100% + 8px); left: 12px; right: 12px;
     padding: 14px; flex-direction: column; align-items: stretch; gap: 4px;
@@ -176,8 +183,8 @@ img, svg { max-width: 100%; }
 }
 @media (min-width: 768px) {
   .hero-viewport-shell {
-    min-height: calc(100vh - 82px);
-    min-height: calc(100svh - 82px);
+    min-height: calc(100vh - 76px);
+    min-height: calc(100svh - 76px);
   }
 }
 .walkthrough-col { height: 100%; }
@@ -319,6 +326,7 @@ def _render_sign_out_form(next_path: str, button_class: str) -> Node:
 def render_public_header(
     active_path: str = "/",
     current_user: Optional[Dict[str, Any]] = None,
+    docked: bool = False,
 ) -> Node:
     nav_links = [
         ("/", "Home"),
@@ -379,7 +387,7 @@ def render_public_header(
                 id="ssr-avatar-toggle",
                 aria_label="Account menu",
                 aria_expanded="false",
-                class_="h-11 w-11 rounded-full bg-[#14532D] text-white text-xs font-bold flex items-center justify-center shadow-sm ring-2 ring-[#14532D]/15 hover:bg-[#0F3F22] transition-colors",
+                class_="h-10 w-10 rounded-full bg-[#14532D] text-white text-xs font-bold flex items-center justify-center shadow-sm ring-2 ring-[#14532D]/15 hover:bg-[#0F3F22] transition-colors",
             ),
             div(
                 div(
@@ -431,13 +439,14 @@ def render_public_header(
         desktop_account_control = a(
             "Sign In",
             href="/login",
-            class_="hidden md:inline-flex items-center justify-center h-11 px-5 rounded-full text-xs font-semibold text-[#202A25] border border-[#DCE5DC] bg-white hover:bg-[#F2F7F3] transition-colors whitespace-nowrap shrink-0",
+            class_="hidden md:inline-flex items-center justify-center h-10 px-4 rounded-full text-xs font-semibold text-[#202A25] border border-[#DCE5DC] bg-white hover:bg-[#F2F7F3] transition-colors whitespace-nowrap shrink-0",
         )
 
+    header_cls = "site-header header-docked" if docked else "site-header"
     return div(
         header(
             div(
-                div(render_brand_logo(False), class_="shrink-0"),
+                div(render_brand_logo(False), class_="shrink-0 flex items-center"),
                 nav(
                     *nav_items,
                     mobile_staff_actions,
@@ -450,7 +459,7 @@ def render_public_header(
                     a(
                         "Find a Bin",
                         href="/find-bin",
-                        class_="inline-flex items-center justify-center h-10 px-4 text-xs sm:h-10 sm:px-5 sm:text-sm md:h-11 md:px-5 md:text-xs rounded-full font-semibold bg-[#14532D] text-white hover:bg-[#0F3F22] transition-colors shadow-sm whitespace-nowrap shrink-0",
+                        class_="inline-flex items-center justify-center h-10 px-4 text-xs sm:px-5 sm:text-xs rounded-full font-semibold bg-[#14532D] text-white hover:bg-[#0F3F22] transition-colors shadow-sm whitespace-nowrap shrink-0",
                     ),
                     button(
                         icons.menu_icon(18),
@@ -460,12 +469,12 @@ def render_public_header(
                         aria_expanded="false",
                         class_="h-10 w-10 inline-flex md:hidden items-center justify-center rounded-full border border-[#DCE5DC] bg-white text-[#14532D] shrink-0",
                     ),
-                    class_="header-actions flex items-center gap-2 shrink-0",
+                    class_="header-actions flex items-center gap-2.5 shrink-0",
                 ),
-                class_="site-header-inner w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-12 flex items-center justify-between gap-2",
+                class_="site-header-inner w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-12 flex items-center justify-between gap-3",
             ),
             id="site-header",
-            class_="site-header",
+            class_=header_cls,
         ),
         id="site-header-wrapper",
         class_="site-header-wrapper",
@@ -508,6 +517,7 @@ def render_page_shell(
     content: ChildType,
     current_user: Optional[Dict[str, Any]] = None,
     include_leaflet: bool = False,
+    docked_header: bool = False,
     body_class: str = "min-h-screen w-full flex flex-col bg-[#F7F8F4] text-[#202A25] overflow-x-clip",
     extra_scripts: Optional[str] = None,
 ) -> str:
@@ -546,7 +556,11 @@ def render_page_shell(
         )
 
     body_children = [
-        render_public_header(active_path=active_path, current_user=current_user),
+        render_public_header(
+            active_path=active_path,
+            current_user=current_user,
+            docked=docked_header,
+        ),
         content,
         render_public_footer(),
         script(HEADER_SCROLL_AND_MENU_JS),
