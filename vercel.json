@@ -1,8 +1,50 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "functions": {
+    "api/index.py": {
+      "includeFiles": "public/**"
+    }
+  },
   "rewrites": [
     {
       "source": "/api/(.*)",
+      "destination": "/api/index.py"
+    },
+    {
+      "source": "/ssr/(.*)",
+      "destination": "/api/index.py"
+    },
+    {
+      "source": "/health",
+      "destination": "/api/index.py"
+    },
+    {
+      "source": "/",
+      "destination": "/api/index.py"
+    },
+    {
+      "source": "/find-bin",
+      "destination": "/api/index.py"
+    },
+    {
+      "source": "/sorting-guide",
+      "destination": "/api/index.py"
+    },
+    {
+      "source": "/stations/(.*)",
+      "destination": "/api/index.py"
+    },
+    {
+      "source": "/login",
+      "destination": "/api/index.py"
+    },
+    {
+      "source": "/dashboard",
+      "destination": "/api/index.py"
+    },
+    {
+      "source": "/dashboard/(.*)",
       "destination": "/api/index.py"
     }
   ]

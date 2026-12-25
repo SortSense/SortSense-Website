@@ -1,0 +1,10 @@
+# Linguist classifications strictly for generated, lock, and binary asset paths.
+# Active source code (Python, SQL, HTML, etc.) is never hidden.
+
+*.lock linguist-generated=true
+*.pptx binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+public/images/*.svg linguist-generated=true
