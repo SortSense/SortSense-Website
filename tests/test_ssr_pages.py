@@ -1,0 +1,574 @@
+"""
+Tests for SortSense Pure-Python Server-Side Rendered (SSR) Pages, HTMX Fragments,
+XSS-Safe HTML Builder, Demo Removal, and Local Dev Frontend Redirects.
+"""
+
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from api.db import db
+from api.index import app
+from api.ui.html import a, button, div, el, fragment, html_doc, input_el, raw
+
+client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def _enable_fixtures():
+    prev = db.use_fixtures
+    db.use_fixtures = True
+    if not db.stations:
+        db._seed_default_stations()
+    try:
+        yield
+    finally:
+        db.use_fixtures = prev
+
+
+class TestHtmlBuilderPrimitives:
+    def test_escapes_text_and_attributes_against_xss(self):
+        node = div('<script>alert("xss")</script>', title='a"b<c>', class_="box")
+        rendered = node.render()
+        assert "<script>" not in rendered
+        assert "&lt;script&gt;" in rendered
+        assert 'title="a&quot;b&lt;c&gt;"' in rendered
+        assert 'class="box"' in rendered
+
+    def test_void_elements_boolean_and_htmx_attrs(self):
+        field = input_el(
+            type="search",
+            name="query",
+            disabled=True,
+            hidden=False,
+            hx_get="/ssr/sorting-guide/cards",
+            hx_swap="outerHTML",
+        )
+        rendered = field.render()
+        assert rendered.startswith("<input ")
+        assert rendered.endswith(">")
+        assert "</input>" not in rendered
+        assert " disabled" in rendered
+        assert "hidden" not in rendered
+        assert 'hx-get="/ssr/sorting-guide/cards"' in rendered
+        assert 'hx-swap="outerHTML"' in rendered
+
+    def test_raw_fragment_and_doctype(self):
+        doc = html_doc(fragment(el("body", raw("<svg></svg>"), a("Go", href="/find-bin"), button("Ok"))))
+        assert doc.startswith('<!DOCTYPE html><html lang="en">')
+        assert "<svg></svg>" in doc
+
+
+class TestHomeSsrAndContentNegotiation:
+    def test_root_returns_json_for_api_clients(self):
+        res = client.get("/", headers={"Accept": "application/json"})
+        assert res.status_code == 200
+        assert res.json()["service"] == "SortSense Cloud API"
+
+        res_default = client.get("/")
+        assert res_default.status_code == 200
+        assert res_default.json()["status"] == "running"
+
+    def test_api_root_always_returns_json_even_for_browser_accept(self):
+        res = client.get("/api/", headers={"Accept": "text/html,application/xhtml+xml"})
+        assert res.status_code == 200
+        assert res.json()["service"] == "SortSense Cloud API"
+
+    def test_root_returns_html_homepage_without_demo_links(self):
+        res = client.get(
+            "/",
+            headers={"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"},
+        )
+        assert res.status_code == 200
+        assert "text/html" in res.headers["content-type"]
+        html = res.text
+        assert "<!DOCTYPE html>" in html
+        assert "Every waste" in html
+        assert 'href="/find-bin"' in html
+        assert 'href="/login"' in html
+        assert 'href="/sorting-guide"' in html
+        assert 'href="/demo"' not in html
+        assert "Pitch Demo" not in html
+        assert "/ssr/home/walkthrough" in html
+        assert "/ssr/home/category" in html
+
+    def test_demo_route_removed(self):
+        assert client.get("/demo").status_code == 404
+        assert client.get("/api/demo/stations").status_code == 404
+
+    def test_home_walkthrough_and_category_htmx_fragments(self):
+        for step_id, marker in [
+            ("scan", "AI Vision Scanner"),
+            ("guide", "Wall-Mounted Indicator Cues"),
+            ("locate", "LIVE STATION PREVIEW"),
+            ("invalid-fallback", "AI Vision Scanner"),
+        ]:
+            res = client.get("/ssr/home/walkthrough", params={"step": step_id})
+            assert res.status_code == 200
+            assert marker in res.text
+
+        for cat_slug, label in [
+            ("plastic", "Plastic"),
+            ("paper", "Paper"),
+            ("metal", "Metal"),
+            ("general", "General waste"),
+        ]:
+            res = client.get("/ssr/home/category", params={"cat": cat_slug})
+            assert res.status_code == 200
+            assert label in res.text
+            assert f"/sorting-guide?category={cat_slug}" in res.text
+
+
+class TestSortingGuideSsr:
+    def test_sorting_guide_page_and_htmx_search(self):
+        res = client.get("/sorting-guide")
+        assert res.status_code == 200
+        assert "Campus Sorting Reference" in res.text
+        assert "Plastic" in res.text
+        assert "General waste" in res.text
+        assert 'href="/demo"' not in res.text
+
+        res_filtered = client.get("/ssr/sorting-guide/cards", params={"category": "paper"})
+        assert res_filtered.status_code == 200
+        assert "Find Paper bin" in res_filtered.text
+        assert "Find Metal bin" not in res_filtered.text
+
+        res_search = client.get("/ssr/sorting-guide/cards", params={"query": "cardboard"})
+        assert res_search.status_code == 200
+        assert "Flattened cardboard" in res_search.text
+
+        res_empty = client.get("/ssr/sorting-guide/cards", params={"query": "<script>nope</script>"})
+        assert res_empty.status_code == 200
+        assert "No matching guidance found" in res_empty.text
+        assert "<script>nope</script>" not in res_empty.text
+
+
+class TestStationDetailSsr:
+    def test_existing_station_renders_live_detail_and_fragment(self):
+        live = db.get_live_status()
+        assert len(live.stations) >= 1
+        sid = live.stations[0].station_id
+
+        res = client.get(f"/stations/{sid}")
+        assert res.status_code == 200
+        assert "text/html" in res.headers["content-type"]
+        assert sid in res.text
+        assert f"/ssr/stations/{sid}/compartments" in res.text
+        assert 'hx-trigger="every 5s"' in res.text
+
+        frag = client.get(f"/ssr/stations/{sid}/compartments")
+        assert frag.status_code == 200
+        assert "Bins at this station" in frag.text
+
+    def test_unknown_station_returns_404_page(self):
+        res = client.get("/stations/DOES-NOT-EXIST-999")
+        assert res.status_code == 404
+        assert "Station not found" in res.text
+
+        frag = client.get("/ssr/stations/DOES-NOT-EXIST-999/compartments")
+        assert frag.status_code == 404
+
+    def test_disconnected_db_renders_graceful_error_state(self):
+        prev_fixtures = db.use_fixtures
+        prev_client = db.client
+        db.use_fixtures = False
+        db.client = None
+        try:
+            res = client.get("/stations/ST-001")
+            assert res.status_code == 200
+            assert "Telemetry service unavailable" in res.text
+
+            frag = client.get("/ssr/stations/ST-001/compartments")
+            assert frag.status_code == 200
+            assert "temporarily unavailable" in frag.text
+        finally:
+            db.use_fixtures = prev_fixtures
+            db.client = prev_client
+
+
+class TestPurePythonLoginFindBinAndDashboard:
+    def test_find_bin_renders_pure_python_leaflet_and_google_maps_directions(self):
+        res = client.get("/find-bin?category=plastic&q=Delta", headers={"Accept": "text/html"})
+        assert res.status_code == 200
+        assert "text/html" in res.headers["content-type"]
+        html = res.text
+        assert "campus-locator-map" in html
+        assert "leaflet" in html.lower()
+        assert "https://www.google.com/maps/dir/?api=1&destination=" in html
+        assert "travelmode=driving" in html
+        assert "destination_place_id" in html
+        assert "openstreetmap.org/directions" not in html
+        assert "locator-initial-data" in html
+
+    def test_login_page_and_sign_in_flow(self):
+        fresh = TestClient(app)
+        page = fresh.get("/login", headers={"Accept": "text/html"})
+        assert page.status_code == 200
+        assert "Staff Portal Sign In" in page.text
+        assert 'action="/ssr/auth/sign-in"' in page.text
+
+        # Bad credentials -> 401 with inline error alert
+        bad = fresh.post(
+            "/ssr/auth/sign-in",
+            content="email=admin@campus.edu&password=wrong-password&next=/dashboard",
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            follow_redirects=False,
+        )
+        assert bad.status_code == 401
+        assert "Invalid email or password" in bad.text
+
+        # Valid sign-in -> sets HttpOnly cookie and redirects 303 to /dashboard
+        ok = fresh.post(
+            "/ssr/auth/sign-in",
+            content="email=admin@campus.edu&password=secret123&next=/dashboard",
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            follow_redirects=False,
+        )
+        assert ok.status_code == 303
+        assert ok.headers["location"] == "/dashboard"
+        set_cookies = "\n".join(ok.headers.get_list("set-cookie"))
+        assert "-auth-token=" in set_cookies
+        assert "HttpOnly" in set_cookies
+
+        # Open redirect blocked -> falls back to /dashboard
+        evil = TestClient(app).post(
+            "/ssr/auth/sign-in",
+            content="email=admin@campus.edu&password=secret123&next=https://evil.example/steal",
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            follow_redirects=False,
+        )
+        assert evil.status_code == 303
+        assert evil.headers["location"] == "/dashboard"
+
+    def test_dashboard_auth_gating_admin_janitor_and_non_staff(self):
+        from api.services.session import encode_supabase_cookie_value
+
+        # Unauthenticated redirects to /login
+        unauth = TestClient(app).get("/dashboard", follow_redirects=False)
+        assert unauth.status_code == 303
+        assert unauth.headers["location"] == "/login"
+
+        # Authenticated ADMIN sees all 6 tabs
+        admin_cookie = encode_supabase_cookie_value(
+            {
+                "access_token": "fixture-admin-token",
+                "role": "ADMIN",
+                "email": "admin@campus.edu",
+                "full_name": "Admin Demo",
+                "user_id": "admin-001",
+            }
+        )
+        admin_client = TestClient(app, cookies={"sb-proj-auth-token": admin_cookie})
+        # Authenticated ADMIN sees all 7 tabs including Hardware Diagnostics & Staff Areas
+        dash_admin = admin_client.get("/dashboard")
+        assert dash_admin.status_code == 200
+        assert "Operations Console" in dash_admin.text
+        assert "Station Management" in dash_admin.text
+        assert "Hardware Diagnostics" in dash_admin.text
+        assert 'data-dash-tab="diagnostics"' in dash_admin.text
+        assert "/api/dashboard/sensor-health" in dash_admin.text
+        assert "/api/admin/telemetry/simulate" in dash_admin.text
+        assert "Staff Areas" in dash_admin.text
+        assert "Analytics" in dash_admin.text
+        assert "Disposal History" in dash_admin.text
+
+        # Already-signed-in staff visiting /login redirects straight to /dashboard
+        login_redir = admin_client.get("/login", follow_redirects=False)
+        assert login_redir.status_code == 303
+        assert login_redir.headers["location"] == "/dashboard"
+
+        # Authenticated JANITOR sees Overview & Priority Queue only (no admin tabs)
+        janitor_cookie = encode_supabase_cookie_value(
+            {
+                "access_token": "fixture-janitor-token",
+                "role": "JANITOR",
+                "email": "janitor@campus.edu",
+                "full_name": "Campus Janitor",
+                "user_id": "janitor-001",
+            }
+        )
+        janitor_client = TestClient(app, cookies={"sb-proj-auth-token": janitor_cookie})
+        dash_jan = janitor_client.get("/dashboard")
+        assert dash_jan.status_code == 200
+        assert "Priority Queue" in dash_jan.text
+        assert 'data-dash-tab="staff-areas"' not in dash_jan.text
+        assert 'data-dash-tab="stations"' not in dash_jan.text
+        assert 'data-dash-tab="diagnostics"' not in dash_jan.text
+
+        # Authenticated non-staff USER sees 403 Access Denied
+        user_cookie = encode_supabase_cookie_value(
+            {
+                "access_token": "fixture-user-token",
+                "role": "USER",
+                "email": "student@campus.edu",
+                "full_name": "Campus Student",
+                "user_id": "student-001",
+            }
+        )
+        user_client = TestClient(app, cookies={"sb-proj-auth-token": user_cookie})
+        denied = user_client.get("/dashboard")
+        assert denied.status_code == 403
+        assert "Access Denied" in denied.text
+
+    def test_cookie_authenticated_api_endpoints_work_without_bearer_header(self, monkeypatch):
+        from api.services.session import encode_supabase_cookie_value
+
+        captured_tokens = []
+
+        def _fake_auth_context(token: str, allowed_roles=("ADMIN", "JANITOR")):
+            captured_tokens.append(token)
+            return "mock-user-client", {"user_id": "admin-001", "role": "ADMIN"}
+
+        monkeypatch.setattr(db, "use_fixtures", False)
+        monkeypatch.setattr(db, "authenticate_staff_context", _fake_auth_context)
+        monkeypatch.setattr(
+            db,
+            "get_staff_scoped_live_status",
+            lambda **kw: {
+                "stations": [],
+                "total_active_stations": 0,
+                "total_waste_categories": 4,
+                "work_area": {"role": "ADMIN", "mode": "all_stations", "label": "All Stations"},
+            },
+        )
+        monkeypatch.setattr(db, "get_events_for_analytics", lambda **kw: [])
+
+        cookie_val = encode_supabase_cookie_value({"access_token": "cookie-jwt-999"})
+        c = TestClient(app, cookies={"sb-proj-auth-token": cookie_val})
+
+        r_st = c.get("/api/dashboard/staff-stations")
+        assert r_st.status_code == 200
+        r_beh = c.get("/api/dashboard/analytics/behavior?range=today")
+        assert r_beh.status_code == 200
+        assert captured_tokens == ["cookie-jwt-999", "cookie-jwt-999"]
+
+        # Without cookie or Bearer -> 401
+        r_unauth = TestClient(app).get("/api/dashboard/staff-stations")
+        assert r_unauth.status_code == 401
+
+    def test_admin_station_photo_upload_and_static_assets(self):
+        # Valid PNG upload in fixture mode
+        res = client.post(
+            "/api/admin/stations/photo?station_code=ST-001",
+            content=b"\x89PNG\r\n\x1a\nfake-png-bytes",
+            headers={"Content-Type": "image/png"},
+        )
+        assert res.status_code == 201
+        body = res.json()
+        assert "public_url" in body and "storage_path" in body
+
+        # Unsupported content type rejected
+        bad = client.post(
+            "/api/admin/stations/photo?station_code=ST-001",
+            content=b"not-an-image",
+            headers={"Content-Type": "text/plain"},
+        )
+        assert bad.status_code == 400
+
+        # Static favicon & images served cleanly by FastAPI
+        icon = client.get("/icon.svg")
+        assert icon.status_code == 200
+        assert "image/svg+xml" in icon.headers["content-type"]
+
+        img = client.get("/images/campus-station-placeholder.svg")
+        assert img.status_code == 200
+
+        traversal = client.get("/images/../../api/index.py")
+        assert traversal.status_code == 404
+
+
+class TestSupabaseSessionAvatarOnSsrPages:
+    def _encode_b64_cookie(self, payload: dict) -> str:
+        import base64
+        import json
+
+        raw_json = json.dumps(payload).encode("utf-8")
+        encoded = base64.urlsafe_b64encode(raw_json).decode("ascii").rstrip("=")
+        return f"base64-{encoded}"
+
+    def test_extracts_single_and_chunked_base64_supabase_cookies(self):
+        from api.services.session import extract_supabase_session_from_cookies, get_initials
+
+        assert get_initials("Admin Demo", "admin@nthu.edu.tw") == "AD"
+        assert get_initials(None, "janitor@nthu.edu.tw") == "JA"
+
+        cookie_val = self._encode_b64_cookie({"access_token": "tok-123", "refresh_token": "ref-456"})
+        single = extract_supabase_session_from_cookies({"sb-demo-auth-token": cookie_val})
+        assert single is not None and single["access_token"] == "tok-123"
+
+        mid = len(cookie_val) // 2
+        chunked = extract_supabase_session_from_cookies(
+            {
+                "sb-demo-auth-token.0": cookie_val[:mid],
+                "sb-demo-auth-token.1": cookie_val[mid:],
+            }
+        )
+        assert chunked is not None and chunked["access_token"] == "tok-123"
+
+    def test_authenticated_admin_sees_profile_avatar_not_sign_in_on_home_and_guide(self, monkeypatch):
+        from types import SimpleNamespace
+
+        class _FakeQuery:
+            def select(self, *_a, **_kw): return self
+            def eq(self, *_a, **_kw): return self
+            def single(self): return self
+            def execute(self):
+                return SimpleNamespace(
+                    data={"full_name": "Admin Demo", "role": "ADMIN", "is_active": True}
+                )
+
+        class _FakeUserClient:
+            def table(self, _name): return _FakeQuery()
+
+        class _FakeAuth:
+            def get_user(self, jwt: str):
+                assert jwt == "valid-jwt-token"
+                return SimpleNamespace(
+                    user=SimpleNamespace(id="uid-1", email="admin@campus.edu")
+                )
+
+        fake_db_client = SimpleNamespace(auth=_FakeAuth())
+        monkeypatch.setattr(db, "client", fake_db_client)
+        monkeypatch.setattr(db, "_create_user_client", lambda _tok: _FakeUserClient())
+
+        cookie_val = self._encode_b64_cookie({"access_token": "valid-jwt-token"})
+        headers = {"Accept": "text/html"}
+        authed_client = TestClient(app, cookies={"sb-proj-auth-token": cookie_val})
+
+        home = authed_client.get("/", headers=headers)
+        assert home.status_code == 200
+        assert home.headers.get("cache-control") == "private, no-store"
+        assert ">AD<" in home.text
+        assert "Operations Console" in home.text
+        assert "Admin Demo" in home.text
+        assert "/ssr/auth/sign-out" in home.text
+        assert 'href="/login"' not in home.text.split("<footer")[0]
+
+        guide = authed_client.get("/sorting-guide", headers=headers)
+        assert guide.status_code == 200
+        assert ">AD<" in guide.text
+        assert "Operations Console" in guide.text
+        assert 'href="/login"' not in guide.text.split("<footer")[0]
+
+        station = authed_client.get("/stations/ST-001", headers=headers)
+        assert station.status_code == 200
+        assert ">AD<" in station.text
+        assert "Operations Console" in station.text
+        assert 'href="/login"' not in station.text.split("<footer")[0]
+
+    def test_ssr_sign_out_clears_auth_cookies_and_blocks_open_redirect(self):
+        authed_client = TestClient(
+            app,
+            cookies={"sb-proj-auth-token.0": "a", "sb-proj-auth-token.1": "b"},
+        )
+        res = authed_client.post(
+            "/ssr/auth/sign-out",
+            content="next=/sorting-guide",
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            follow_redirects=False,
+        )
+        assert res.status_code == 303
+        assert res.headers["location"] == "/sorting-guide"
+        set_cookies = "\n".join(res.headers.get_list("set-cookie"))
+        assert "sb-proj-auth-token.0=" in set_cookies
+        assert "sb-proj-auth-token.1=" in set_cookies
+
+        res_evil = client.post(
+            "/ssr/auth/sign-out",
+            content="next=https://evil.example/phish",
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            follow_redirects=False,
+        )
+        assert res_evil.status_code == 303
+        assert res_evil.headers["location"] == "/"
+
+
+class TestWalkthroughGoogleMapsAndSql42804:
+    def test_home_walkthrough_is_symmetrical_and_fixed_height_across_steps(self):
+        for step in ("scan", "guide", "locate"):
+            res = client.get(f"/ssr/home/walkthrough?step={step}")
+            assert res.status_code == 200
+            html = res.text
+            assert "lg:grid-cols-2" in html
+            assert "lg:h-[460px]" in html
+            assert "lg:col-span-5" not in html
+            assert "lg:col-span-7" not in html
+            assert f'id="panel-{step}"' in html
+
+        guide_html = client.get("/ssr/home/walkthrough?step=guide").text
+        assert "Simple Physical Cueing" in guide_html
+
+    def test_google_maps_directions_url_validation_fallback_and_place_id(self):
+        from api.services.locator import build_google_maps_directions_url
+
+        # Valid coordinates
+        url = build_google_maps_directions_url(
+            latitude=24.7956,
+            longitude=120.9923,
+            name="Delta Building 1F",
+            address="NTHU Campus",
+        )
+        assert (
+            url
+            == "https://www.google.com/maps/dir/?api=1&destination=24.7956,120.9923&travelmode=driving"
+        )
+
+        # Valid coordinates + destination_place_id
+        url_place = build_google_maps_directions_url(
+            latitude=24.7956,
+            longitude=120.9923,
+            destination_place_id="ChIJ12345_abc",
+        )
+        assert (
+            url_place
+            == "https://www.google.com/maps/dir/?api=1&destination=24.7956,120.9923&travelmode=driving&destination_place_id=ChIJ12345_abc"
+        )
+
+        # Invalid/blank coordinates fall back to station name/address
+        fallback = build_google_maps_directions_url(
+            latitude=0.0,
+            longitude=0.0,
+            name="Delta Building 1F",
+            address="NTHU Main Campus",
+        )
+        assert fallback is not None
+        assert fallback.startswith("https://www.google.com/maps/dir/?api=1&destination=")
+        assert "Delta%20Building%201F" in fallback
+        assert "&travelmode=driving" in fallback
+
+        # Out-of-range coordinates fall back to name
+        out_of_range = build_google_maps_directions_url(
+            latitude=120.0,
+            longitude=120.99,
+            name="Library",
+        )
+        assert (
+            out_of_range
+            == "https://www.google.com/maps/dir/?api=1&destination=Library&travelmode=driving"
+        )
+
+        # Completely blank returns None
+        assert build_google_maps_directions_url() is None
+
+        # Station detail SSR page uses Google Maps driving URL and never OpenStreetMap directions
+        st_page = client.get("/stations/ST-001", headers={"Accept": "text/html"})
+        assert st_page.status_code == 200
+        assert "https://www.google.com/maps/dir/?api=1&amp;destination=" in st_page.text
+        assert "travelmode=driving" in st_page.text
+        assert 'rel="noopener noreferrer"' in st_page.text
+        assert "openstreetmap.org/directions" not in st_page.text
+
+    def test_janitor_sql_migrations_cast_varchar_arrays_to_text_arrays(self):
+        from pathlib import Path
+
+        for sql_path in (
+            Path("supabase/migrations/20261225_campus_zones_and_janitor_areas.sql"),
+            Path("supabase/migrations/20261225_fix_janitor_rpc_text_casts.sql"),
+        ):
+            sql = sql_path.read_text(encoding="utf-8")
+            assert "ARRAY_AGG(s.station_code::TEXT ORDER BY s.station_code::TEXT)" in sql
+            assert "::TEXT[] AS assigned_station_codes" in sql
+            assert "ARRAY_AGG(s.station_code ORDER BY s.station_code)" not in sql
+
+
