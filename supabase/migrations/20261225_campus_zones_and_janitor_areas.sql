@@ -282,6 +282,7 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
+#variable_conflict use_column
 BEGIN
     IF NOT public.is_admin() THEN
         RAISE EXCEPTION 'Active ADMIN role required to list janitor work areas'
@@ -304,13 +305,13 @@ BEGIN
                 FILTER (WHERE s.station_code IS NOT NULL),
             ARRAY[]::TEXT[]
         )::TEXT[] AS assigned_station_codes
-    FROM public.profiles p
-    LEFT JOIN auth.users u ON u.id = p.user_id
-    LEFT JOIN public.janitor_station_assignments jsa ON jsa.user_id = p.user_id
-    LEFT JOIN public.stations s ON s.station_id = jsa.station_id
+    FROM public.profiles AS p
+    LEFT JOIN auth.users AS u ON u.id = p.user_id
+    LEFT JOIN public.janitor_station_assignments AS jsa ON jsa.user_id = p.user_id
+    LEFT JOIN public.stations AS s ON s.station_id = jsa.station_id
     WHERE UPPER(p.role::TEXT) = 'JANITOR'
     GROUP BY p.user_id, p.full_name, u.email, p.role, p.is_active
-    ORDER BY p.is_active DESC, full_name ASC;
+    ORDER BY 5 DESC, 2 ASC;
 END;
 $$;
 
@@ -330,6 +331,7 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
+#variable_conflict use_column
 DECLARE
     v_admin_id UUID := auth.uid();
     v_target_role TEXT;
@@ -344,7 +346,7 @@ BEGIN
 
     SELECT UPPER(p.role::TEXT)
       INTO v_target_role
-      FROM public.profiles p
+      FROM public.profiles AS p
      WHERE p.user_id = p_janitor_user_id;
 
     IF NOT FOUND THEN
@@ -367,7 +369,7 @@ BEGIN
           INTO v_missing_codes
           FROM unnest(v_cleaned_codes) AS c
          WHERE NOT EXISTS (
-             SELECT 1 FROM public.stations s WHERE s.station_code::TEXT = c
+             SELECT 1 FROM public.stations AS s WHERE s.station_code::TEXT = c
          );
 
         IF array_length(v_missing_codes, 1) IS NOT NULL THEN
@@ -376,21 +378,35 @@ BEGIN
         END IF;
     END IF;
 
-    DELETE FROM public.janitor_station_assignments jsa
+    DELETE FROM public.janitor_station_assignments AS jsa
      WHERE jsa.user_id = p_janitor_user_id;
 
     IF array_length(v_cleaned_codes, 1) IS NOT NULL THEN
-        INSERT INTO public.janitor_station_assignments (user_id, station_id, assigned_by, assigned_at)
-        SELECT p_janitor_user_id, s.station_id, v_admin_id, now()
-          FROM public.stations s
+        INSERT INTO public.janitor_station_assignments (
+            user_id,
+            station_id,
+            assigned_by,
+            assigned_at
+        )
+        SELECT DISTINCT
+            p_janitor_user_id,
+            s.station_id,
+            v_admin_id,
+            now()
+          FROM public.stations AS s
          WHERE s.station_code::TEXT = ANY(v_cleaned_codes)
-        ON CONFLICT (user_id, station_id) DO NOTHING;
+           AND NOT EXISTS (
+               SELECT 1
+                 FROM public.janitor_station_assignments AS existing
+                WHERE existing.user_id = p_janitor_user_id
+                  AND existing.station_id = s.station_id
+           );
     END IF;
 
     SELECT COALESCE(ARRAY_AGG(s.station_code::TEXT ORDER BY s.station_code::TEXT), ARRAY[]::TEXT[])::TEXT[]
       INTO v_final_codes
-      FROM public.janitor_station_assignments jsa
-      JOIN public.stations s ON s.station_id = jsa.station_id
+      FROM public.janitor_station_assignments AS jsa
+      JOIN public.stations AS s ON s.station_id = jsa.station_id
      WHERE jsa.user_id = p_janitor_user_id;
 
     RETURN QUERY
@@ -412,6 +428,7 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
+#variable_conflict use_column
 DECLARE
     v_user_id UUID := auth.uid();
     v_role TEXT;
