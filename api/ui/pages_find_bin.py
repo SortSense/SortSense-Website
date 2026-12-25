@@ -450,10 +450,10 @@ _FIND_BIN_JS = r"""
     document.querySelectorAll('[data-cat-pill]').forEach(function(btn) {
       var slug = btn.getAttribute('data-cat-pill');
       var active = slug === state.category;
-      btn.className = 'rounded-full px-3 py-1.5 text-xs font-semibold transition-colors border ' +
+      btn.className = 'inline-flex items-center justify-center rounded-full h-9 px-3.5 text-xs font-semibold transition-colors border whitespace-nowrap ' +
         (active
-          ? 'bg-[#14532D] text-white border-[#14532D]'
-          : 'bg-white text-[#48574E] border-[#DCE5DC] hover:bg-[#F2F7F3]');
+          ? 'bg-[#14532D] text-white border-[#14532D] shadow-sm'
+          : 'bg-white text-[#48574E] border-[#DCE5DC] hover:bg-[#F2F7F3] hover:text-[#14532D]');
     });
   }
 
@@ -590,20 +590,20 @@ def render_find_bin_page(
             "All streams",
             type="button",
             data_cat_pill="all",
-            class_="rounded-full min-h-[38px] px-3.5 py-1.5 text-xs font-semibold transition-colors border bg-[#14532D] text-white border-[#14532D]",
+            class_="inline-flex items-center justify-center rounded-full h-9 px-3.5 text-xs font-semibold transition-colors border whitespace-nowrap bg-[#14532D] text-white border-[#14532D] shadow-sm",
         )
     ] + [
         button(
             cat["name"],
             type="button",
             data_cat_pill=cat["slug"],
-            class_="rounded-full min-h-[38px] px-3.5 py-1.5 text-xs font-semibold transition-colors border bg-white text-[#48574E] border-[#DCE5DC] hover:bg-[#F2F7F3]",
+            class_="inline-flex items-center justify-center rounded-full h-9 px-3.5 text-xs font-semibold transition-colors border whitespace-nowrap bg-white text-[#48574E] border-[#DCE5DC] hover:bg-[#F2F7F3] hover:text-[#14532D]",
         )
         for cat in CATEGORY_CATALOG
     ]
 
     content = main_el(
-        # Top Header & Filter Toolbar (stacked cleanly below docked navbar, zero overlap)
+        # Top Header & Two-Row Balanced Filter Toolbar
         section(
             div(
                 div(
@@ -627,34 +627,39 @@ def render_find_bin_page(
                         span("Use my location"),
                         id="locator-geo-btn",
                         type="button",
-                        class_="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F2F7F3] text-xs font-semibold text-[#14532D] transition-colors",
+                        class_="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F2F7F3] text-xs font-semibold text-[#14532D] transition-colors whitespace-nowrap",
                     ),
                     button(
                         icons.refresh_cw(13),
                         span("Refresh"),
                         id="locator-refresh-btn",
                         type="button",
-                        class_="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F2F7F3] text-xs font-semibold text-[#14532D] transition-colors",
+                        class_="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F2F7F3] text-xs font-semibold text-[#14532D] transition-colors whitespace-nowrap",
                     ),
                     class_="flex flex-wrap items-center gap-2 shrink-0",
                 ),
                 class_="flex flex-col md:flex-row md:items-end justify-between gap-3",
             ),
+            # Row 1: Wide Search Bar (left) + Available only, Best match dropdown, station count (right)
             div(
                 div(
+                    icons.search(
+                        15,
+                        "pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B7A71]",
+                    ),
                     input_el(
                         id="locator-search",
                         type="search",
                         value=initial_query,
                         placeholder="Search building, station code, or landmark...",
-                        class_="w-full sm:w-64 h-10 pl-3.5 pr-3 rounded-full border border-[#DCE5DC] bg-[#F8FAF8] focus:bg-white text-xs text-[#202A25] focus:outline-none focus:border-[#14532D]",
+                        aria_label="Search building, station code, or landmark",
+                        class_="w-full h-10 pl-10 pr-4 rounded-full border border-[#DCE5DC] bg-[#F8FAF8] focus:bg-white text-xs text-[#202A25] placeholder:text-[#7D8C83] focus:outline-none focus:ring-2 focus:ring-[#14532D]/15 focus:border-[#14532D] transition-colors",
                     ),
-                    div(*cat_pills, class_="flex flex-wrap items-center gap-1.5"),
-                    class_="flex flex-wrap items-center gap-2.5 flex-1 min-w-0",
+                    class_="relative w-full lg:flex-1 lg:max-w-md min-w-0",
                 ),
                 div(
                     raw(
-                        '<label class="inline-flex items-center gap-1.5 min-h-[38px] text-xs font-semibold text-[#36453D] cursor-pointer whitespace-nowrap">'
+                        '<label class="inline-flex items-center gap-2 h-10 px-3 rounded-full border border-[#E5EAE4] bg-[#FAFBF9] hover:bg-[#F2F7F3] text-xs font-semibold text-[#36453D] cursor-pointer whitespace-nowrap transition-colors">'
                         '<input id="locator-available-only" type="checkbox" class="h-4 w-4 rounded border-[#CBD5CD] accent-[#14532D]">'
                         "<span>Available only</span></label>"
                     ),
@@ -676,11 +681,22 @@ def render_find_bin_page(
                     span(
                         f"{len(normalized)} stations",
                         id="locator-count",
-                        class_="text-xs font-semibold text-[#617067] tabular-nums whitespace-nowrap",
+                        class_="inline-flex items-center h-10 px-3.5 rounded-full bg-[#F4F7F4] border border-[#E5EAE4] text-xs font-semibold text-[#4B5B52] tabular-nums whitespace-nowrap",
                     ),
-                    class_="flex flex-wrap items-center gap-3 shrink-0",
+                    class_="flex flex-wrap items-center gap-2.5 shrink-0",
                 ),
-                class_="mt-3.5 pt-3.5 border-t border-[#EDF1EC] flex flex-col lg:flex-row lg:items-center justify-between gap-3",
+                id="locator-filter-row-1",
+                class_="mt-4 pt-4 border-t border-[#EDF1EC] flex flex-col lg:flex-row lg:items-center justify-between gap-3",
+            ),
+            # Row 2: Waste-Stream Filter Pills
+            div(
+                span(
+                    "Waste stream:",
+                    class_="text-[11px] font-bold uppercase tracking-wider text-[#6B7A71] mr-1 whitespace-nowrap",
+                ),
+                div(*cat_pills, class_="flex flex-wrap items-center gap-2"),
+                id="locator-filter-row-2",
+                class_="mt-3 pt-3 border-t border-[#F1F5F1] flex flex-wrap items-center gap-2",
             ),
             div(
                 id="locator-error",
@@ -727,6 +743,5 @@ def render_find_bin_page(
         content=content,
         current_user=current_user,
         include_leaflet=True,
-        docked_header=True,
         extra_scripts=_FIND_BIN_JS,
     )

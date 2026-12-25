@@ -200,9 +200,17 @@ class TestPurePythonLoginFindBinAndDashboard:
         assert "destination_place_id" in html
         assert "openstreetmap.org/directions" not in html
         assert "locator-initial-data" in html
-        # FIX 1: docked non-overlapping navbar + scrollable list padding & edge masks
-        assert "site-header header-docked" in html
+        # FIX 1 & FIX 4: global scroll-transitioning navbar (identical to Home) + two-row filter bar + scrollable list
+        assert 'class="site-header"' in html
+        assert "site-header header-docked" not in html
+        assert "site-header-inner flex items-center justify-between w-full px-4 sm:px-6 lg:px-10" in html
+        assert "site-header-wrapper z-50" in html
+        assert "window.scrollY > 24" in html
         assert 'id="locator-filter-bar"' in html
+        assert 'id="locator-filter-row-1"' in html
+        assert 'id="locator-filter-row-2"' in html
+        assert "lg:max-w-md" in html
+        assert "pl-10 pr-4" in html
         assert "scroll-pt-3 scroll-pb-7" in html
         assert "pt-3 pb-7 px-1.5 sm:px-2" in html
         assert "lg:h-[calc(100vh-285px)]" in html
@@ -326,6 +334,13 @@ class TestPurePythonLoginFindBinAndDashboard:
         assert "ss-select appearance-none" in dash_admin.text
         assert "wrapSelect(" in dash_admin.text
         assert "chevron_down" in dash_admin.text
+        # Scroll-position preservation & in-place live updates (no auto-scroll-to-top)
+        assert 'data-scroll-key="reg-table"' in dash_admin.text
+        assert 'data-scroll-key="fleet-grid"' in dash_admin.text
+        assert 'data-scroll-key="hw-table"' in dash_admin.text
+        assert "updateStationManagementLiveInPlace()" in dash_admin.text
+        assert "captureScrollPositions(" in dash_admin.text
+        assert "restoreScrollPositions(" in dash_admin.text
 
         # Already-signed-in staff visiting /login redirects straight to /dashboard
         login_redir = admin_client.get("/login", follow_redirects=False)
@@ -570,11 +585,13 @@ class TestWalkthroughGoogleMapsAndSql42804:
         assert 'id="primary-nav"' in html
         assert "overflow-x-clip" in html
         assert 'content="width=device-width, initial-scale=1.0"' in html
-        # Global custom minimal scrollbar + .scrollbar-none + .ss-select rules
+        # Global custom minimal scrollbar + .scrollbar-none + .ss-select + left/right navbar alignment
         assert "scrollbar-width: thin;" in html
         assert "*::-webkit-scrollbar-button" in html
         assert ".scrollbar-none" in html
         assert ".ss-select" in html
+        assert "site-header-inner flex items-center justify-between w-full px-4 sm:px-6 lg:px-10" in html
+        assert "left: 50%; transform: translateX(-50%)" not in html
 
     def test_google_maps_directions_url_validation_fallback_and_place_id(self):
         from api.services.locator import build_google_maps_directions_url

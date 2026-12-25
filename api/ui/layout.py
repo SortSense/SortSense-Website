@@ -144,10 +144,10 @@ img, svg { max-width: 100%; }
   transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .site-header.is-scrolled {
-  margin-top: 8px; height: 60px; max-width: min(1040px, calc(100% - 24px));
-  border-radius: 9999px; background: rgba(255, 255, 255, 0.96);
+  margin-top: 8px; height: 60px; max-width: calc(100% - 32px);
+  border-radius: 9999px; background: rgba(255, 255, 255, 0.94);
   border: 1px solid rgba(225, 232, 225, 0.95);
-  box-shadow: 0 12px 34px rgba(15, 76, 53, 0.08), 0 2px 6px rgba(0, 0, 0, 0.03);
+  box-shadow: 0 12px 34px rgba(15, 76, 53, 0.09), 0 2px 6px rgba(0, 0, 0, 0.04);
 }
 .site-header.header-docked.is-scrolled {
   margin-top: 0; height: 76px; max-width: 100%;
@@ -167,11 +167,11 @@ img, svg { max-width: 100%; }
 .logo-reversed { color: var(--lime); }
 .logo-reversed .logo-word { color: #ffffff; }
 .logo-reversed .logo-word b { color: var(--lime); }
-.site-nav { display: flex; align-items: center; gap: 18px; }
+.site-nav { display: flex; align-items: center; gap: 20px; white-space: nowrap; }
 .site-nav > a { color: var(--muted); font-size: 14px; font-weight: 600; text-decoration: none; transition: color .2s ease; white-space: nowrap; }
 .site-nav > a:hover, .site-nav > a.active { color: var(--forest); }
 @media (min-width: 1024px) {
-  .site-nav { position: absolute; left: 50%; transform: translateX(-50%); gap: 32px; }
+  .site-nav { gap: 28px; }
 }
 @media (max-width: 767px) {
   .site-header-wrapper, .site-header, .site-header.header-docked.is-scrolled { height: 68px; }
@@ -277,7 +277,7 @@ HEADER_SCROLL_AND_MENU_JS = """
   var hdr = document.getElementById('site-header');
   var wrap = document.getElementById('site-header-wrapper');
   function onScroll() {
-    var scrolled = window.scrollY > 48;
+    var scrolled = window.scrollY > 24;
     if (hdr) hdr.classList.toggle('is-scrolled', scrolled);
     if (wrap) wrap.classList.toggle('is-scrolled', scrolled);
   }
@@ -494,38 +494,41 @@ def render_public_header(
     return div(
         header(
             div(
-                div(render_brand_logo(False), class_="shrink-0 flex items-center"),
-                nav(
-                    *nav_items,
-                    mobile_staff_actions,
-                    id="primary-nav",
-                    class_="site-nav",
-                    aria_label="Primary navigation",
-                ),
+                div(render_brand_logo(False), class_="shrink-0 flex items-center whitespace-nowrap"),
                 div(
-                    desktop_account_control,
-                    a(
-                        "Find a Bin",
-                        href="/find-bin",
-                        class_="inline-flex items-center justify-center h-10 px-4 text-xs sm:px-5 sm:text-xs rounded-full font-semibold bg-[#14532D] text-white hover:bg-[#0F3F22] transition-colors shadow-sm whitespace-nowrap shrink-0",
+                    nav(
+                        *nav_items,
+                        mobile_staff_actions,
+                        id="primary-nav",
+                        class_="site-nav",
+                        aria_label="Primary navigation",
                     ),
-                    button(
-                        icons.menu_icon(18),
-                        type="button",
-                        id="mobile-menu-toggle",
-                        aria_label="Toggle menu",
-                        aria_expanded="false",
-                        class_="h-10 w-10 inline-flex md:hidden items-center justify-center rounded-full border border-[#DCE5DC] bg-white text-[#14532D] shrink-0",
+                    div(
+                        desktop_account_control,
+                        a(
+                            "Find a Bin",
+                            href="/find-bin",
+                            class_="inline-flex items-center justify-center h-10 px-4 text-xs sm:px-5 sm:text-xs rounded-full font-semibold bg-[#14532D] text-white hover:bg-[#0F3F22] transition-colors shadow-sm whitespace-nowrap shrink-0",
+                        ),
+                        button(
+                            icons.menu_icon(18),
+                            type="button",
+                            id="mobile-menu-toggle",
+                            aria_label="Toggle menu",
+                            aria_expanded="false",
+                            class_="h-10 w-10 inline-flex md:hidden items-center justify-center rounded-full border border-[#DCE5DC] bg-white text-[#14532D] shrink-0",
+                        ),
+                        class_="header-actions flex items-center gap-2.5 shrink-0 whitespace-nowrap",
                     ),
-                    class_="header-actions flex items-center gap-2.5 shrink-0",
+                    class_="flex items-center gap-4 lg:gap-7 shrink-0 whitespace-nowrap",
                 ),
-                class_="site-header-inner w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-12 flex items-center justify-between gap-3",
+                class_="site-header-inner flex items-center justify-between w-full px-4 sm:px-6 lg:px-10 gap-4",
             ),
             id="site-header",
             class_=header_cls,
         ),
         id="site-header-wrapper",
-        class_="site-header-wrapper",
+        class_="site-header-wrapper z-50",
     )
 
 
