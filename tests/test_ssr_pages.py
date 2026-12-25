@@ -260,15 +260,25 @@ class TestPurePythonLoginFindBinAndDashboard:
             }
         )
         admin_client = TestClient(app, cookies={"sb-proj-auth-token": admin_cookie})
-        # Authenticated ADMIN sees all 7 tabs including Hardware Diagnostics & Staff Areas
+        # Authenticated ADMIN sees all 6 tabs + restored Fleet, Inspector, Hierarchy Registry, and Diagnostics
         dash_admin = admin_client.get("/dashboard")
         assert dash_admin.status_code == 200
         assert "Operations Console" in dash_admin.text
+        assert "Live Campus Telemetry" in dash_admin.text
+        assert "All Stations (0)" in dash_admin.text
         assert "Station Management" in dash_admin.text
-        assert "Hardware Diagnostics" in dash_admin.text
-        assert 'data-dash-tab="diagnostics"' in dash_admin.text
-        assert "/api/dashboard/sensor-health" in dash_admin.text
+        assert "Station &amp; Hierarchy Registry" in dash_admin.text
+        assert "Campus Station Fleet" in dash_admin.text
+        assert "Normal (&lt;60%)" in dash_admin.text or "Normal (<60%)" in dash_admin.text
+        assert "Warning (60–84%)" in dash_admin.text
+        assert "Critical (≥85%)" in dash_admin.text
+        assert "Compartment Fill Gauges" in dash_admin.text
+        assert "Max Fill:" in dash_admin.text
+        assert "Station GPS Provisioning" in dash_admin.text
+        assert "/api/bins/provision" in dash_admin.text
+        assert "Hardware Controllers &amp; Sensor Telemetry" in dash_admin.text
         assert "/api/admin/telemetry/simulate" in dash_admin.text
+        assert "Floors → Disposal Areas → Bins" in dash_admin.text
         assert "Staff Areas" in dash_admin.text
         assert "Analytics" in dash_admin.text
         assert "Disposal History" in dash_admin.text
@@ -294,7 +304,8 @@ class TestPurePythonLoginFindBinAndDashboard:
         assert "Priority Queue" in dash_jan.text
         assert 'data-dash-tab="staff-areas"' not in dash_jan.text
         assert 'data-dash-tab="stations"' not in dash_jan.text
-        assert 'data-dash-tab="diagnostics"' not in dash_jan.text
+        assert 'data-dash-tab="analytics"' not in dash_jan.text
+        assert 'data-dash-tab="disposal-history"' not in dash_jan.text
 
         # Authenticated non-staff USER sees 403 Access Denied
         user_cookie = encode_supabase_cookie_value(

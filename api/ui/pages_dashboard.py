@@ -1,88 +1,126 @@
 """
 Pure-Python SSR Renderer for /dashboard (SortSense Operations Console).
 
-Replaces app/dashboard/page.tsx and all components/admin/*, components/janitor/*,
-and components/analytics-view.tsx with a unified FastAPI-powered console supporting:
-  - Role-gated ADMIN (6 tabs) and JANITOR (2 tabs, work-area scoped) views
-  - Overview KPIs, live 5s polling, Station Telemetry Control & bin emptying
-  - Collection Priority Queue with Record Emptying modal
-  - ADMIN Station & Hierarchy Management (Floors -> Disposal Areas -> Bins,
-    On-Campus/Off-Campus zone tagging, photo upload, and ToF telemetry simulation)
-  - ADMIN Staff Areas (Janitor work-area station assignment manager)
-  - ADMIN Student Sorting Behavior Analytics (Time range, Confusion Matrix,
-    Stream Accuracy, Audit Log, and CSV export)
-  - ADMIN Disposal History log
+Restores and unifies the complete Admin & Janitor Operations Console in pure
+Python, wired directly to our FastAPI + Supabase backend:
+  - Operations Console Header & Controls (Role badge, Live Campus Telemetry,
+    5s auto-sync timestamp, All Stations filter dropdown, manual Refresh)
+  - Full Tab Navigation: Overview, Priority Queue, Station Management,
+    Staff Areas, Analytics, and Disposal History (ADMIN); Overview &
+    Priority Queue (JANITOR, work-area scoped)
+  - Station Management:
+      1. Station & Hierarchy Registry (thumbnails, location/GPS, F/A/B counts,
+         status badge, + New Station, Edit with full Floors -> Areas -> Bins
+         hierarchy & photo upload, View, Refresh)
+      2. Campus Station Fleet (All / Normal <60% / Warning 60-84% / Critical >=85%
+         filter pills, GPS coordinates, live/offline stale badges, last reading,
+         QR GPS provisioning trigger, 4 compartment mini fill gauges)
+      3. Station Inspector (GPS provisioning modal via /api/bins/provision,
+         Compartment Fill Gauges with Max Fill %, per-compartment Empty +
+         station-wide Confirm Emptying Bins)
+      4. Hardware Controllers & Sensor Telemetry + ADMIN ToF Simulator
+  - Staff Areas (Janitor On-Campus / Off-Campus work-area assignment manager)
+  - Student Sorting Behavior Analytics (4x4 Confusion Matrix + CSV export)
+  - Disposal History (AI Verified Waste Disposal Log)
 """
 
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
-from api.ui import icons
-from api.ui.html import (
-    a,
-    button,
-    div,
-    form,
-    h1,
-    h2,
-    input_el,
-    main_el,
-    option,
-    p,
-    raw,
-    section,
-    select,
-    span,
-    strong,
+from api.ui.dashboard_components import (
+    COMPARTMENT_META,
+    COMPARTMENT_SLUGS,
+    FLEET_FILTER_OPTIONS,
+    build_console_header_section,
+    get_dashboard_inline_icons,
+    render_dashboard_access_denied_page,
 )
+from api.ui.html import div, main_el, raw
 from api.ui.layout import render_page_shell
 
 _DASHBOARD_JS = r"""
 (function() {
   var bootEl = document.getElementById('dashboard-boot-data');
-  var boot = { role: 'JANITOR', fullName: 'Staff User', isAdmin: false };
+  var boot = {
+    role: 'JANITOR',
+    fullName: 'Staff User',
+    isAdmin: false,
+    compartments: ['plastic', 'paper', 'metal', 'general'],
+    catMeta: {},
+    fleetFilters: [],
+    icons: {}
+  };
   try {
     if (bootEl) boot = JSON.parse(bootEl.textContent || '{}');
   } catch (e) {}
 
   var isAdmin = Boolean(boot.isAdmin);
-  var COMPARTMENTS = ['plastic', 'paper', 'metal', 'general'];
-  var CAT_META = {
-    plastic: { label: 'Plastic', color: '#38A6A0' },
-    paper: { label: 'Paper', color: '#D49A3A' },
-    metal: { label: 'Metal', color: '#71849A' },
-    general: { label: 'General Waste', color: '#776F68' }
+  var COMPARTMENTS = boot.compartments || ['plastic', 'paper', 'metal', 'general'];
+  var CAT_META = boot.catMeta || {
+    plastic: { label: 'Plastic', color: '#38A6A0', bg_soft: '#E9F6F5' },
+    paper: { label: 'Paper', color: '#D49A3A', bg_soft: '#FCF5E9' },
+    metal: { label: 'Metal', color: '#71849A', bg_soft: '#F0F3F7' },
+    general: { label: 'General Waste', color: '#776F68', bg_soft: '#F4F2F0' }
   };
+  var ICONS = boot.icons || {};
+
+  var keySeq = 0;
+  function nextKey(prefix) {
+    keySeq += 1;
+    return prefix + '-' + Date.now() + '-' + keySeq;
+  }
 
   var state = {
     tab: 'overview',
     stationFilter: 'all',
     focusedStationId: null,
+    fleetFilter: 'all',
     stations: [],
     workArea: null,
     analytics: null,
     recentEvents: [],
     lastUpdated: null,
+    // Overview emptying controls
     emptyTarget: 'all',
     emptyNotes: '',
-    isEmptying: false,
-    modalEmptyItem: null,
+    // Station Inspector emptying controls
+    inspectorNotes: '',
+    inspectorEmptying: null,
+    inspectorSuccess: null,
+    inspectorError: null,
+    // Priority Queue confirmation modal
+    priorityModalItem: null,
+    priorityModalNotes: '',
+    priorityModalError: null,
+    priorityModalBusy: false,
+    // GPS Provisioning QR modal
+    provisionModalStation: null,
+    provisionName: '',
+    provisionLat: '',
+    provisionLng: '',
+    provisionError: null,
+    provisionBusy: false,
     // Analytics tab
     behaviorRange: 'today',
     behaviorReport: null,
     behaviorEventFilter: 'all',
-    // Station Management & Diagnostics tabs
+    // Station Management & Hierarchy Registry tab
     adminStations: [],
+    adminStationsLoaded: false,
     wasteCategories: [],
-    sensorHealth: null,
-    simBinId: '',
-    simFillPct: '75',
-    simStatus: 'NORMAL',
     stationModalMode: null,
     editingCode: null,
     stationForm: null,
+    collapsedFloors: {},
+    stationModalError: null,
+    stationPhotoError: null,
+    stationUploadingPhoto: false,
+    // ToF Simulator (inside Station Management)
+    simBinId: '',
+    simFillPct: '75',
+    simStatus: 'NORMAL',
     // Staff Areas tab
     janitors: [],
     janitorStations: [],
@@ -106,6 +144,35 @@ _DASHBOARD_JS = r"""
     if (slug === 'general') return 'General Waste';
     if (!slug) return 'Unknown';
     return slug.charAt(0).toUpperCase() + slug.slice(1);
+  }
+
+  function fmtTimeShort(iso) {
+    if (!iso) return 'No reading';
+    try {
+      return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    } catch (e) {
+      return 'No reading';
+    }
+  }
+
+  function fmtTimeFull(iso) {
+    if (!iso) return '—';
+    try {
+      return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    } catch (e) {
+      return '—';
+    }
+  }
+
+  function hasValidCoords(st) {
+    return (
+      st &&
+      typeof st.latitude === 'number' &&
+      typeof st.longitude === 'number' &&
+      isFinite(st.latitude) &&
+      isFinite(st.longitude) &&
+      (st.latitude !== 0 || st.longitude !== 0)
+    );
   }
 
   function showToast(msg, isErr) {
@@ -145,12 +212,147 @@ _DASHBOARD_JS = r"""
 
   function sortStations(list) {
     return list.slice().sort(function(a, b) {
-      var aCal = typeof a.latitude === 'number' && typeof a.longitude === 'number' && (a.latitude !== 0 || a.longitude !== 0);
-      var bCal = typeof b.latitude === 'number' && typeof b.longitude === 'number' && (b.latitude !== 0 || b.longitude !== 0);
+      var aCal = hasValidCoords(a);
+      var bCal = hasValidCoords(b);
       if (aCal !== bCal) return aCal ? -1 : 1;
+      var aTest = /\btest\b/i.test(String(a.name || '')) || /\btest\b/i.test(String(a.station_id || ''));
+      var bTest = /\btest\b/i.test(String(b.name || '')) || /\btest\b/i.test(String(b.station_id || ''));
+      if (aTest !== bTest) return aTest ? 1 : -1;
       if (a.is_online !== b.is_online) return a.is_online ? -1 : 1;
       return String(a.name || '').localeCompare(String(b.name || ''));
     });
+  }
+
+  function resolveStationStatus(st) {
+    if (st.has_sensor_error) {
+      return {
+        key: 'sensor-error',
+        label: 'SENSOR ERROR',
+        cls: 'bg-[#FFEDE5] text-[#9A3412] border-[#FDCBB9]'
+      };
+    }
+    if (!st.is_online && (st.connectivity_status === 'UNKNOWN' || !st.updated_at)) {
+      return {
+        key: 'unavailable',
+        label: 'UNKNOWN',
+        cls: 'bg-[#EFF2EF] text-[#65736A] border-[#E1E8E1]'
+      };
+    }
+    if (!st.is_online) {
+      return {
+        key: 'offline',
+        label: st.is_stale ? 'OFFLINE (Stale)' : 'OFFLINE',
+        cls: 'bg-[#EFF2EF] text-[#65736A] border-[#E1E8E1]'
+      };
+    }
+    if (st.status_color === 'red') {
+      return {
+        key: 'critical',
+        label: 'Critical (≥85%)',
+        cls: 'bg-[#FFF0EE] text-[#C84F49] border-[#FADAD7]'
+      };
+    }
+    if (st.status_color === 'yellow') {
+      return {
+        key: 'warning',
+        label: 'Warning (60–84%)',
+        cls: 'bg-[#FFF6E4] text-[#C48419] border-[#FDE8BF]'
+      };
+    }
+    if (st.status_color === 'green') {
+      return {
+        key: 'normal',
+        label: 'Normal (<60%)',
+        cls: 'bg-[#E9F3ED] text-[#176B45] border-[#CDE3D5]'
+      };
+    }
+    return {
+      key: 'unavailable',
+      label: 'UNKNOWN',
+      cls: 'bg-[#EFF2EF] text-[#65736A] border-[#E1E8E1]'
+    };
+  }
+
+  function renderStatusBadgeHtml(st) {
+    var r = resolveStationStatus(st);
+    return '<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ' + r.cls + '">' + esc(r.label) + '</span>';
+  }
+
+  function computeStationHealth(st) {
+    var isLive = Boolean(st.is_online && !st.is_stale);
+    var flatBins = [];
+    (st.floors || []).forEach(function(fl) {
+      (fl.disposal_areas || []).forEach(function(ar) {
+        (ar.bins || []).forEach(function(b) {
+          if (b && b.is_active !== false) flatBins.push(b);
+        });
+      });
+    });
+
+    var totalBins = 0;
+    var activeToF = 0;
+    var cachedReadings = 0;
+    var simulatedReadings = 0;
+    var sensorErrors = 0;
+
+    if (flatBins.length > 0) {
+      flatBins.forEach(function(b) {
+        totalBins += 1;
+        var op = String(b.operational_status || '').toUpperCase();
+        var src = String(b.reading_source || '').toUpperCase();
+        var hasFill = typeof b.fill_percentage === 'number' && isFinite(b.fill_percentage);
+        if (op === 'SENSOR_ERROR') {
+          sensorErrors += 1;
+          return;
+        }
+        if (hasFill) {
+          if (src === 'SIMULATED') {
+            simulatedReadings += 1;
+          } else if (isLive && op !== 'OFFLINE') {
+            activeToF += 1;
+          } else {
+            cachedReadings += 1;
+          }
+        }
+      });
+    } else {
+      COMPARTMENTS.forEach(function(c) {
+        totalBins += 1;
+        var hasErr = (st.sensor_error_categories || []).indexOf(c) !== -1;
+        var val = st.fill_levels ? st.fill_levels[c] : null;
+        if (hasErr) {
+          sensorErrors += 1;
+        } else if (typeof val === 'number' && isFinite(val)) {
+          if (isLive) activeToF += 1;
+          else cachedReadings += 1;
+        }
+      });
+    }
+
+    return {
+      isLive: isLive,
+      totalBins: totalBins,
+      activeToF: activeToF,
+      cachedReadings: cachedReadings,
+      simulatedReadings: simulatedReadings,
+      sensorErrors: sensorErrors
+    };
+  }
+
+  function formatSensorSummary(st, h) {
+    if (h.totalBins === 0) return '0 configured bins';
+    var fault = h.sensorErrors > 0 ? (' · ' + h.sensorErrors + ' fault' + (h.sensorErrors === 1 ? '' : 's')) : '';
+    if (h.isLive) {
+      var parts = [h.activeToF + ' / ' + h.totalBins + ' active ToF'];
+      if (h.simulatedReadings > 0) parts.push(h.simulatedReadings + ' simulated');
+      return parts.join(' · ') + fault;
+    }
+    if (st.is_stale) {
+      var stDetail = h.cachedReadings > 0 ? (' (' + h.cachedReadings + ' stale cached)') : ' (stale)';
+      return '0 / ' + h.totalBins + ' active' + stDetail + fault;
+    }
+    var cDetail = h.cachedReadings > 0 ? (' (' + h.cachedReadings + ' cached)') : '';
+    return '0 / ' + h.totalBins + ' active' + cDetail + fault;
   }
 
   function getScopedStations() {
@@ -178,33 +380,15 @@ _DASHBOARD_JS = r"""
     var critical = 0;
     var totalBins = 0;
     var activeToF = 0;
+
     scoped.forEach(function(st) {
-      var floors = st.floors || [];
-      var flatBins = [];
-      floors.forEach(function(fl) {
-        (fl.disposal_areas || []).forEach(function(ar) {
-          (ar.bins || []).forEach(function(b) { flatBins.push(b); });
-        });
-      });
-      if (flatBins.length > 0) {
-        flatBins.forEach(function(b) {
-          totalBins++;
-          var op = String(b.operational_status || '').toUpperCase();
-          if (st.is_online && !st.is_stale && op !== 'SENSOR_ERROR' && op !== 'OFFLINE' && typeof b.fill_percentage === 'number') {
-            activeToF++;
-          }
-        });
-      } else {
-        COMPARTMENTS.forEach(function(c) {
-          totalBins++;
-          var hasErr = (st.sensor_error_categories || []).indexOf(c) !== -1;
-          if (st.is_online && !st.is_stale && !hasErr && typeof st.fill_levels[c] === 'number') activeToF++;
-        });
-      }
+      var h = computeStationHealth(st);
+      totalBins += h.totalBins;
+      activeToF += h.activeToF;
       COMPARTMENTS.forEach(function(c) {
         var fill = st.fill_levels ? st.fill_levels[c] : null;
         var hasErr = (st.sensor_error_categories || []).indexOf(c) !== -1;
-        if (!hasErr && typeof fill === 'number' && fill >= 80) critical++;
+        if (!hasErr && typeof fill === 'number' && isFinite(fill) && fill >= 80) critical += 1;
       });
     });
 
@@ -227,10 +411,20 @@ _DASHBOARD_JS = r"""
     };
   }
 
-  function fillBarColor(fill) {
-    if (fill >= 85) return '#C84F49';
-    if (fill >= 60) return '#C48419';
-    return '#176B45';
+  function fillThresholdStyle(fill, hasErr) {
+    if (hasErr) {
+      return { level: 'error', statusText: 'Sensor Error', barColor: '#9A3412', badgeCls: 'bg-[#FFEDE5] text-[#9A3412] border-[#FDCBB9]' };
+    }
+    if (typeof fill !== 'number' || !isFinite(fill)) {
+      return { level: 'offline', statusText: 'Sensor Offline / N/A', barColor: '#CBD5E1', badgeCls: 'bg-[#EFF2EF] text-[#606E66] border-[#DCE3DC]' };
+    }
+    if (fill >= 80) {
+      return { level: 'critical', statusText: 'Critical', barColor: '#DC4C46', badgeCls: 'bg-[#FFF0EE] text-[#B93832] border-[#FAD6D2]' };
+    }
+    if (fill >= 50) {
+      return { level: 'warning', statusText: 'Filling', barColor: '#D98A1C', badgeCls: 'bg-[#FFF6E4] text-[#9A6310] border-[#FDE8BF]' };
+    }
+    return { level: 'normal', statusText: 'Healthy', barColor: '#14532D', badgeCls: 'bg-[#E9F4EC] text-[#14532D] border-[#CBE4D3]' };
   }
 
   function syncHeaderControls() {
@@ -272,8 +466,8 @@ _DASHBOARD_JS = r"""
       var id = btn.getAttribute('data-dash-tab');
       var active = id === state.tab;
       btn.setAttribute('aria-selected', active ? 'true' : 'false');
-      btn.className = 'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ' +
-        (active ? 'bg-[#14532D] text-white shadow-xs' : 'bg-transparent text-[#55655C] hover:bg-[#F2F6F2] hover:text-[#14532D]');
+      btn.className = 'inline-flex items-center gap-1.5 rounded-full min-h-[38px] px-3.5 py-1.5 text-xs font-semibold transition-colors ' +
+        (active ? 'bg-[#14532D] text-white shadow-sm' : 'bg-transparent text-[#55655C] hover:bg-[#F2F6F2] hover:text-[#14532D]');
     });
   }
 
@@ -281,7 +475,11 @@ _DASHBOARD_JS = r"""
     var res = await apiFetch('/api/bins/empty', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ station_id: stationId, compartment: compartment, notes: (notes || '').trim() || null })
+      body: JSON.stringify({
+        station_id: stationId,
+        compartment: compartment,
+        notes: (notes || '').trim() || null
+      })
     });
     var body = await res.json().catch(function() { return {}; });
     if (!res.ok) {
@@ -290,20 +488,22 @@ _DASHBOARD_JS = r"""
     return body;
   }
 
+  /* =====================================================================
+   * 1. OVERVIEW TAB (KPI Strip + Bento Station Control + Side Widgets)
+   * ===================================================================== */
   function renderOverview() {
     var kpi = computeKpis();
     var active = getActiveStation();
     var scoped = getScopedStations();
     var events = getScopedEvents();
 
-    // Critical list for right side panel
     var urgent = [];
     scoped.forEach(function(st) {
       COMPARTMENTS.forEach(function(cat) {
         var fill = st.fill_levels ? st.fill_levels[cat] : null;
         var hasErr = (st.sensor_error_categories || []).indexOf(cat) !== -1;
-        if (!hasErr && typeof fill === 'number' && fill >= 80) {
-          urgent.push({ station_id: st.station_id, station_name: st.name, category: cat, fill: fill });
+        if (!hasErr && typeof fill === 'number' && isFinite(fill) && fill >= 80) {
+          urgent.push({ station_id: st.station_id, station_name: st.name, category: cat, fill: fill, updated_at: st.updated_at });
         }
       });
     });
@@ -322,25 +522,29 @@ _DASHBOARD_JS = r"""
     if (!active) {
       telemetryHtml = '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-8 text-center"><h2 class="font-jakarta text-base font-bold text-[#14231B]">No Active Station Available</h2><p class="mt-1 text-xs text-[#617067]">Stations assigned to your work area will appear here automatically.</p></div>';
     } else {
-      var compRows = COMPARTMENTS.map(function(cat) {
+      var compCards = COMPARTMENTS.map(function(cat) {
         var meta = CAT_META[cat];
         var fill = active.fill_levels ? active.fill_levels[cat] : null;
         var hasErr = (active.sensor_error_categories || []).indexOf(cat) !== -1;
-        var valid = !hasErr && typeof fill === 'number' && isFinite(fill);
+        var t = fillThresholdStyle(fill, hasErr);
+        var valid = t.level !== 'offline' && t.level !== 'error';
         var pct = valid ? Math.round(fill) : null;
-        var barW = valid ? Math.min(100, Math.max(0, pct)) : 0;
-        var statusTxt = valid ? (pct >= 85 ? 'Critical' : (pct >= 60 ? 'Nearly Full' : 'Healthy')) : 'Sensor Offline / N/A';
-        var statusCls = valid
-          ? (pct >= 85 ? 'text-[#B93832]' : (pct >= 60 ? 'text-[#9A6310]' : 'text-[#14532D]'))
-          : 'text-[#65736A]';
+        var barW = hasErr ? 100 : (valid ? Math.min(100, Math.max(0, pct)) : 0);
+        var isSel = state.emptyTarget === cat;
+        var numCls = !valid ? 'text-[#7A8880]' : (t.level === 'critical' ? 'text-[#B93832]' : (t.level === 'warning' ? 'text-[#9A6310]' : 'text-[#14532D]'));
         return (
-          '<div class="rounded-xl border border-[#EDF1EC] bg-[#FAFBF9] p-3.5 space-y-2">' +
-            '<div class="flex items-center justify-between gap-2 text-xs">' +
-              '<span class="inline-flex items-center gap-2 font-bold text-[#14231B]"><span class="w-2.5 h-2.5 rounded-full" style="background:' + meta.color + '"></span>' + meta.label + '</span>' +
-              '<span class="font-mono font-bold ' + statusCls + '">' + (valid ? pct + '% · ' + statusTxt : statusTxt) + '</span>' +
+          '<button type="button" data-ov-pick-comp="' + cat + '" class="text-left rounded-xl border p-4 transition-all ' +
+            (isSel ? 'bg-[#F4F9F5] border-[#14532D] ring-2 ring-[#14532D]/12 shadow-sm' : 'bg-[#FAFBFA] border-[#E5EAE4] hover:border-[#B6CEBE] hover:bg-white') + '">' +
+            '<div class="flex items-start justify-between gap-2">' +
+              '<span class="inline-flex items-center gap-2 min-w-0 font-jakarta text-sm font-bold text-[#1A2620]"><span class="h-3 w-3 rounded-full shrink-0" style="background:' + meta.color + '"></span><span class="truncate">' + meta.label + '</span></span>' +
+              '<span class="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold border whitespace-nowrap ' + t.badgeCls + '">' + esc(t.statusText) + '</span>' +
             '</div>' +
-            '<div class="h-2.5 w-full rounded-full bg-[#E5ECE6] overflow-hidden"><div class="h-full rounded-full transition-all" style="width:' + barW + '%;background:' + (valid ? fillBarColor(pct) : '#CBD5E1') + '"></div></div>' +
-          '</div>'
+            '<div class="mt-3 flex items-baseline justify-between gap-2">' +
+              '<span class="font-jakarta text-2xl font-extrabold tabular-nums tracking-tight ' + numCls + '">' + (hasErr ? 'ERR' : (valid ? pct + '%' : 'N/A')) + '</span>' +
+              '<span class="text-[11px] text-[#6B7A71]">' + (!valid ? 'Awaiting ToF reading' : (isSel ? 'Targeted to empty' : 'Click to isolate')) + '</span>' +
+            '</div>' +
+            '<div class="mt-2.5 h-2.5 w-full rounded-full bg-[#E5ECE6] overflow-hidden"><div class="h-full rounded-full transition-all duration-300" style="width:' + barW + '%;background:' + t.barColor + ';opacity:' + (hasErr ? '0.35' : '1') + '"></div></div>' +
+          '</button>'
         );
       }).join('');
 
@@ -348,22 +552,41 @@ _DASHBOARD_JS = r"""
         ? '<span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase bg-[#FFF6E4] text-[#9A6310] border border-[#FDE8BF]">Off-Campus</span>'
         : '<span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase bg-[#EEF5F0] text-[#14532D] border border-[#CBE4D3]">On-Campus</span>';
 
+      var locLabel = active.location_name
+        ? active.location_name
+        : (hasValidCoords(active) ? (active.latitude.toFixed(4) + ', ' + active.longitude.toFixed(4)) : 'Coordinates pending');
+
       telemetryHtml =
         '<section class="bg-white rounded-2xl border border-[#E5EAE4] shadow-[0_1px_3px_rgba(20,83,45,0.04)] overflow-hidden">' +
-          '<div class="px-5 py-4 border-b border-[#EDF1EC] space-y-2">' +
-            '<div class="flex flex-wrap items-center justify-between gap-2">' +
-              '<div class="flex flex-wrap items-center gap-2">' +
-                '<h2 class="font-jakarta text-lg font-extrabold text-[#14231B]">' + esc(active.name) + '</h2>' +
-                '<span class="font-mono text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[#F2F5F2] text-[#55645C] border border-[#E2E9E2]">' + esc(active.station_id) + '</span>' +
-                zonePill +
+          '<div class="px-5 py-4 border-b border-[#EDF1EC] space-y-2.5">' +
+            '<div class="flex flex-wrap items-start justify-between gap-2">' +
+              '<div class="min-w-0">' +
+                '<div class="flex flex-wrap items-center gap-2">' +
+                  '<h2 class="font-jakarta text-lg font-extrabold text-[#14231B]">' + esc(active.name) + '</h2>' +
+                  '<span class="font-mono text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[#F2F5F2] text-[#55645C] border border-[#E2E9E2]">' + esc(active.station_id) + '</span>' +
+                  zonePill +
+                '</div>' +
+                '<div class="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#617067]">' +
+                  '<span class="inline-flex items-center gap-1 text-[#14532D]">' + (ICONS.map_pin || '') + '<span class="text-[#617067]">' + esc(locLabel) + '</span></span>' +
+                  '<span class="text-[#D4DDD6]">•</span>' +
+                  '<span class="inline-flex items-center gap-1">' + (ICONS.clock || '') + '<span>' + (active.updated_at ? 'Reading ' + fmtTimeShort(active.updated_at) + (active.is_stale ? ' (Stale)' : '') : 'No reading') + '</span></span>' +
+                '</div>' +
               '</div>' +
-              '<span class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ' +
-                (active.is_online ? 'bg-[#E9F4EC] text-[#14532D]' : 'bg-[#F3F4F6] text-[#6B7280]') + '">' +
-                (active.is_online ? 'Online' : 'Offline') + '</span>' +
+              renderStatusBadgeHtml(active) +
             '</div>' +
             stationPills +
           '</div>' +
-          '<div class="p-5 grid grid-cols-1 sm:grid-cols-2 gap-3">' + compRows + '</div>' +
+          '<div class="p-5 space-y-4">' +
+            '<div class="flex flex-wrap items-center justify-between gap-2">' +
+              '<p class="text-xs text-[#617067] m-0">Select a compartment card to isolate, or reset all 4 at once.</p>' +
+              '<span class="hidden sm:inline-flex items-center gap-3 text-[11px] text-[#65736A]">' +
+                '<span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#14532D]"></span>&lt;50%</span>' +
+                '<span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#D98A1C]"></span>50–79%</span>' +
+                '<span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#DC4C46]"></span>≥80%</span>' +
+              '</span>' +
+            '</div>' +
+            '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">' + compCards + '</div>' +
+          '</div>' +
           '<div class="px-5 py-4 bg-[#F8FAF8] border-t border-[#EDF1EC] space-y-3">' +
             '<div class="flex flex-wrap items-center justify-between gap-2">' +
               '<span class="text-xs font-bold text-[#14231B]">Record Bin Emptying</span>' +
@@ -394,10 +617,10 @@ _DASHBOARD_JS = r"""
           ? '<p class="text-xs text-[#617067] py-4 text-center">All compartments in your scope are below 80%.</p>'
           : '<div class="space-y-2">' + urgent.slice(0, 5).map(function(u) {
               return '<div class="rounded-xl border border-[#FADAD7] bg-[#FFFDFC] p-3 flex items-center justify-between gap-2">' +
-                '<div class="min-w-0">' +
+                '<button type="button" data-focus-station="' + esc(u.station_id) + '" class="text-left min-w-0 flex-1">' +
                   '<div class="text-xs font-bold text-[#14231B] truncate">' + esc(u.station_name) + '</div>' +
                   '<div class="text-[11px] text-[#617067]">' + esc(CAT_META[u.category].label) + ' · <strong class="text-[#B93832]">' + Math.round(u.fill) + '%</strong></div>' +
-                '</div>' +
+                '</button>' +
                 '<button type="button" data-quick-empty="' + esc(u.station_id) + '|' + esc(u.category) + '" class="shrink-0 rounded-full bg-[#C84F49] hover:bg-[#A63D38] text-white px-3 py-1.5 text-[11px] font-semibold">Empty</button>' +
               '</div>';
             }).join('') + '</div>') +
@@ -427,7 +650,7 @@ _DASHBOARD_JS = r"""
         '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-2"><span class="text-xs font-semibold text-[#5E6D64]">Active Stations Online</span><div class="font-jakarta text-2xl font-extrabold text-[#14231B] tabular-nums">' + kpi.onlineStations + ' / ' + kpi.totalStations + '</div><span class="inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold bg-[#E9F4EC] text-[#14532D]">' + (kpi.onlineStations > 0 ? 'Live heartbeat active' : 'Awaiting heartbeat') + '</span></div>' +
         '<div class="bg-white rounded-2xl border ' + (kpi.criticalBins > 0 ? 'border-[#F7CBC5]' : 'border-[#E5EAE4]') + ' p-5 space-y-2"><span class="text-xs font-semibold text-[#5E6D64]">Critical Bins (≥80%)</span><div class="font-jakarta text-2xl font-extrabold tabular-nums ' + (kpi.criticalBins > 0 ? 'text-[#B93832]' : 'text-[#14231B]') + '">' + kpi.criticalBins + '</div><span class="inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold ' + (kpi.criticalBins > 0 ? 'bg-[#FFF0EE] text-[#B93832]' : 'bg-[#E9F4EC] text-[#14532D]') + '">' + (kpi.criticalBins > 0 ? 'Emptying required' : 'All compartments healthy') + '</span></div>' +
         '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-2"><span class="text-xs font-semibold text-[#5E6D64]">AI Events Logged</span><div class="font-jakarta text-2xl font-extrabold text-[#14231B] tabular-nums">' + (isAdmin ? kpi.eventsLogged.toLocaleString() : '—') + '</div><span class="inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold bg-[#EEF5F0] text-[#14532D]">' + (isAdmin ? (kpi.avgConfidence != null ? 'Avg ' + kpi.avgConfidence + '% AI confidence' : 'Awaiting drop events') : 'Field dispatch view') + '</span></div>' +
-        '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-2"><span class="text-xs font-semibold text-[#5E6D64]">Sensor Health</span><div class="font-jakarta text-2xl font-extrabold text-[#14231B] tabular-nums">' + kpi.activeToF + ' / ' + kpi.totalBins + '</div><span class="inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold ' + (kpi.offlineOrNa > 0 ? 'bg-[#FFF6E4] text-[#9A6310]' : 'bg-[#E9F4EC] text-[#14532D]') + '">' + (kpi.totalBins === 0 ? 'No bins configured' : (kpi.offlineOrNa > 0 ? kpi.offlineOrNa + ' offline / N/A' : 'All sensors reporting')) + '</span></div>' +
+        '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-2"><span class="text-xs font-semibold text-[#5E6D64]">Sensor Health</span><div class="flex items-baseline gap-2"><span class="font-jakarta text-2xl font-extrabold text-[#14231B] tabular-nums">' + kpi.activeToF + ' / ' + kpi.totalBins + '</span><span class="text-xs font-semibold text-[#5E6D64]">Active ToF</span></div><span class="inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold ' + (kpi.offlineOrNa > 0 ? 'bg-[#FFF6E4] text-[#9A6310]' : 'bg-[#E9F4EC] text-[#14532D]') + '">' + (kpi.totalBins === 0 ? 'No bins configured' : (kpi.offlineOrNa > 0 ? kpi.offlineOrNa + ' offline / N/A' : 'All sensors reporting')) + '</span></div>' +
       '</section>' +
       '<section class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start mt-5">' +
         '<div class="lg:col-span-7 min-w-0">' + telemetryHtml + '</div>' +
@@ -436,6 +659,9 @@ _DASHBOARD_JS = r"""
     );
   }
 
+  /* =====================================================================
+   * 2. PRIORITY QUEUE TAB (Sorted >=80% + Confirm Bin Emptying Modal)
+   * ===================================================================== */
   function renderPriorityQueue() {
     var scoped = getScopedStations();
     var urgent = [];
@@ -443,7 +669,7 @@ _DASHBOARD_JS = r"""
       COMPARTMENTS.forEach(function(cat) {
         var fill = st.fill_levels ? st.fill_levels[cat] : null;
         var hasErr = (st.sensor_error_categories || []).indexOf(cat) !== -1;
-        if (!hasErr && typeof fill === 'number' && fill >= 80) {
+        if (!hasErr && typeof fill === 'number' && isFinite(fill) && fill >= 80) {
           urgent.push({ station_id: st.station_id, station_name: st.name, category: cat, fill: fill, updated_at: st.updated_at });
         }
       });
@@ -454,15 +680,15 @@ _DASHBOARD_JS = r"""
       '<div class="space-y-4">' +
         '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-5 flex flex-wrap items-center justify-between gap-3">' +
           '<div><h2 class="font-jakarta text-base font-bold text-[#14231B]">Collection Priority Queue</h2><p class="text-xs text-[#617067] m-0">Sorted by fill percentage descending — immediate servicing required (≥80%)</p></div>' +
-          '<span class="text-xs font-semibold px-3 py-1.5 rounded-full bg-[#FFF0EE] text-[#B93832] border border-[#FADAD7] font-mono">' + urgent.length + ' Critical Bins</span>' +
+          '<span class="text-xs font-semibold px-3 py-1.5 rounded-full bg-[#FFF0EE] text-[#B93832] border border-[#FADAD7] font-mono">' + urgent.length + ' Critical ' + (urgent.length === 1 ? 'Bin' : 'Bins') + ' (≥80%)</span>' +
         '</div>' +
         (urgent.length === 0
           ? '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-10 text-center"><h3 class="font-jakarta text-sm font-bold text-[#14231B]">No Urgent Bins</h3><p class="text-xs text-[#617067] mt-1">All monitored bins in your work area are below the 80% threshold.</p></div>'
           : '<div class="space-y-3">' + urgent.map(function(u, idx) {
               return '<div class="bg-white rounded-2xl border border-[#FADAD7] p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">' +
-                '<div class="space-y-1.5 flex-1">' +
+                '<div class="space-y-1.5 flex-1 min-w-0">' +
                   '<div class="flex flex-wrap items-center gap-2">' +
-                    '<span class="w-6 h-6 rounded-full bg-[#FFF0EE] text-[#B93832] font-mono font-bold text-xs grid place-items-center">#' + (idx + 1) + '</span>' +
+                    '<span class="w-6 h-6 rounded-full bg-[#FFF0EE] text-[#B93832] font-mono font-bold text-xs grid place-items-center shrink-0">#' + (idx + 1) + '</span>' +
                     '<strong class="font-jakarta text-sm text-[#14231B]">' + esc(u.station_name) + '</strong>' +
                     '<span class="font-mono text-xs bg-[#EFF2EF] px-2 py-0.5 rounded text-[#65736A]">' + esc(u.station_id) + '</span>' +
                   '</div>' +
@@ -471,13 +697,360 @@ _DASHBOARD_JS = r"""
                     '<div class="h-2 rounded-full bg-[#E5ECE6] overflow-hidden"><div class="h-full rounded-full bg-[#C84F49]" style="width:' + Math.min(100, Math.round(u.fill)) + '%"></div></div>' +
                   '</div>' +
                 '</div>' +
-                '<button type="button" data-quick-empty="' + esc(u.station_id) + '|' + esc(u.category) + '" class="h-9 px-4 rounded-full bg-[#C84F49] hover:bg-[#A63D38] text-white text-xs font-semibold shrink-0">Record Emptying</button>' +
+                '<button type="button" data-open-priority-modal="' + esc(u.station_id) + '|' + esc(u.category) + '|' + Math.round(u.fill) + '|' + esc(u.station_name) + '" class="h-10 px-4 rounded-full bg-[#C84F49] hover:bg-[#A63D38] text-white text-xs font-semibold shrink-0 inline-flex items-center justify-center gap-1.5">' + (ICONS.trash || '') + '<span>Record Emptying</span></button>' +
               '</div>';
             }).join('') + '</div>') +
+        '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-4 text-xs text-[#617067] leading-relaxed">' +
+          '<strong class="text-[#14231B]">Sensor Offline / Error vs. Fill Percentage:</strong> When a ToF sensor reports <code>null</code> or <code>operational_status = \'SENSOR_ERROR\'</code>, it is explicitly shown as <strong>Sensor Offline / N/A</strong> rather than 0% or 100% full to prevent false dispatch assumptions.' +
+        '</div>' +
       '</div>'
     );
   }
 
+  /* =====================================================================
+   * 3. STATION MANAGEMENT TAB
+   *    (A) Station & Hierarchy Registry
+   *    (B) Campus Station Fleet (7 cols) + Station Inspector (5 cols)
+   *    (C) Hardware Controllers & Sensor Telemetry + ADMIN ToF Simulator
+   * ===================================================================== */
+  function renderStationRegistryCard() {
+    var rows = state.adminStations.map(function(st) {
+      var flCount = (st.floors || []).length;
+      var areaCount = (st.floors || []).reduce(function(s, f) { return s + (f.disposal_areas || []).length; }, 0);
+      var binCount = (st.bins || []).length;
+      var zoneBadge = st.campus_zone === 'OFF_CAMPUS'
+        ? '<span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase bg-[#FFF6E4] text-[#9A6310] border border-[#FDE8BF]">Off-Campus</span>'
+        : '<span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase bg-[#EEF5F0] text-[#14532D] border border-[#CBE4D3]">On-Campus</span>';
+      return '<tr class="hover:bg-[#F9FAFB] transition-colors">' +
+        '<td class="px-5 py-3.5"><div class="flex items-center gap-3">' +
+          (st.image_url
+            ? '<img src="' + esc(st.image_url) + '" alt="' + esc(st.station_name) + '" class="h-10 w-14 rounded-lg object-cover border border-[#E5E7EB] shrink-0" />'
+            : '<div class="h-10 w-14 rounded-lg bg-[#F3F6F3] border border-dashed border-[#D1DDD3] grid place-items-center text-[10px] text-[#8B9A91] shrink-0">No photo</div>') +
+          '<div class="min-w-0"><div class="font-semibold text-[#14231B] truncate">' + esc(st.station_name) + '</div><div class="flex flex-wrap items-center gap-1.5 mt-0.5"><span class="text-[11px] font-mono text-[#6B7280]">' + esc(st.station_code) + '</span>' + zoneBadge + '</div></div>' +
+        '</div></td>' +
+        '<td class="px-5 py-3.5"><div class="text-xs font-medium text-[#14231B]">' + esc(st.location_name || 'Unset location') + '</div><div class="text-[11px] font-mono text-[#6B7280] mt-0.5 inline-flex items-center gap-1">' + (ICONS.map_pin || '') + (st.latitude != null && st.longitude != null ? (Number(st.latitude).toFixed(5) + ', ' + Number(st.longitude).toFixed(5)) : 'GPS pending') + '</div></td>' +
+        '<td class="px-5 py-3.5"><div class="inline-flex items-center gap-1.5 rounded-lg bg-[#F0FDF4] border border-[#D1FAE5] px-2.5 py-1 text-xs font-semibold text-[#176B45]">' + (ICONS.layers || '') + '<span>' + flCount + 'F · ' + areaCount + 'A · ' + binCount + 'B</span></div></td>' +
+        '<td class="px-5 py-3.5"><span class="inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ' + (st.is_active ? 'bg-[#DCFCE7] text-[#166534]' : 'bg-[#F3F4F6] text-[#6B7280]') + '">' + (st.is_active ? 'Active' : 'Inactive') + '</span></td>' +
+        '<td class="px-5 py-3.5 text-right"><div class="inline-flex items-center gap-2">' +
+          '<button type="button" data-edit-station="' + esc(st.station_code) + '" class="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white hover:bg-[#F3F4F6] px-3 py-1.5 text-xs font-semibold text-[#14231B]">' + (ICONS.edit || '') + '<span>Edit</span></button>' +
+          '<a href="/stations/' + encodeURIComponent(st.station_code) + '" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white hover:bg-[#F0FDF4] px-2.5 py-1.5 text-xs font-semibold text-[#176B45]"><span>View</span>' + (ICONS.external || '') + '</a>' +
+        '</div></td>' +
+      '</tr>';
+    }).join('');
+
+    return (
+      '<section class="bg-white rounded-2xl border border-[#E5EAE4] shadow-[0_1px_3px_rgba(20,83,45,0.03)] overflow-hidden">' +
+        '<div class="px-5 py-4 border-b border-[#EDF1EC] flex flex-wrap items-center justify-between gap-3">' +
+          '<div>' +
+            '<h2 class="font-jakarta text-base sm:text-lg font-extrabold text-[#14231B]">Station &amp; Hierarchy Registry</h2>' +
+            '<p class="text-xs text-[#617067] m-0">Manage campus stations, photos, zones, floors, disposal areas, and bins directly in Supabase.</p>' +
+          '</div>' +
+          '<div class="flex flex-wrap items-center gap-2">' +
+            '<button type="button" id="st-refresh-btn" class="h-10 px-4 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F3F7F4] text-xs font-semibold text-[#14532D] transition-colors">Refresh</button>' +
+            '<button type="button" id="st-new-btn" class="h-10 px-4 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold transition-colors shadow-sm">+ New Station</button>' +
+          '</div>' +
+        '</div>' +
+        (state.adminStations.length === 0
+          ? '<div class="py-10 text-center text-xs text-[#617067]">' + (state.adminStationsLoaded ? 'No stations registered yet. Click + New Station to add one.' : 'Loading station registry from Supabase...') + '</div>'
+          : '<div class="overflow-x-auto"><table class="w-full text-left text-xs"><thead class="border-b border-[#E5E7EB] bg-[#F7F8F4] text-[#6B7280] uppercase text-[11px]"><tr><th class="px-5 py-3">Station</th><th class="px-5 py-3">Location &amp; GPS</th><th class="px-5 py-3">Hierarchy</th><th class="px-5 py-3">Status</th><th class="px-5 py-3 text-right">Actions</th></tr></thead><tbody class="divide-y divide-[#E5E7EB]">' + rows + '</tbody></table></div>') +
+      '</section>'
+    );
+  }
+
+  function renderCampusStationFleetCard() {
+    var allStations = state.stations || [];
+    var filtered = allStations.filter(function(st) {
+      if (state.fleetFilter === 'all') return true;
+      return st.status_color === state.fleetFilter;
+    });
+    var active = getActiveStation();
+
+    var filterButtons = [
+      { id: 'all', label: 'All (' + allStations.length + ')', actCls: 'bg-[#176B45] text-white', idleCls: 'bg-[#EFF2EF] text-[#65736A] hover:bg-[#E9F3ED] hover:text-[#176B45]' },
+      { id: 'green', label: 'Normal (<60%)', actCls: 'bg-[#48A868] text-white', idleCls: 'bg-[#E9F3ED] text-[#176B45] hover:bg-[#CDE3D5]' },
+      { id: 'yellow', label: 'Warning (60–84%)', actCls: 'bg-[#C48419] text-white', idleCls: 'bg-[#FFF6E4] text-[#C48419] hover:bg-[#FDE8BF]' },
+      { id: 'red', label: 'Critical (≥85%)', actCls: 'bg-[#C84F49] text-white', idleCls: 'bg-[#FFF0EE] text-[#C84F49] hover:bg-[#FADAD7]' }
+    ].map(function(f) {
+      var isAct = state.fleetFilter === f.id;
+      return '<button type="button" data-fleet-filter="' + f.id + '" class="px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-colors ' + (isAct ? f.actCls : f.idleCls) + '">' + esc(f.label) + '</button>';
+    }).join('');
+
+    function fmtMini(st, cat) {
+      if ((st.sensor_error_categories || []).indexOf(cat) !== -1) return 'ERR';
+      var v = st.fill_levels ? st.fill_levels[cat] : null;
+      return (typeof v === 'number' && isFinite(v)) ? (Math.round(v) + '%') : 'N/A';
+    }
+
+    var cardsHtml = filtered.length === 0
+      ? '<div class="p-8 text-center bg-white rounded-2xl border border-[#E1E8E1] text-xs text-[#65736A]">No stations currently match this operational filter.</div>'
+      : '<div class="grid grid-cols-1 md:grid-cols-2 gap-4">' + filtered.map(function(st) {
+          var isSel = active && active.station_id === st.station_id;
+          var connLabel = st.has_sensor_error
+            ? 'Sensor Error'
+            : ((st.connectivity_status === 'UNKNOWN' || !st.updated_at)
+              ? 'Status Unknown'
+              : (st.is_online ? 'Online' : (st.is_stale ? 'Offline (Stale)' : 'Offline')));
+          var sigColor = st.has_sensor_error ? 'text-[#9A3412]' : (st.is_online ? 'text-[#48A868]' : 'text-[#65736A]');
+
+          return (
+            '<div data-fleet-select="' + esc(st.station_id) + '" class="p-4 sm:p-5 rounded-2xl border cursor-pointer transition-all ' +
+              (isSel ? 'border-[#176B45] bg-[#E9F3ED]/30 ring-1 ring-[#176B45]/25' : 'border-[#E1E8E1] bg-white hover:border-[#CDE3D5]') + '">' +
+              '<div class="flex items-start justify-between gap-2 mb-3">' +
+                '<div class="min-w-0">' +
+                  '<h4 class="font-bold text-sm text-[#202A25] font-jakarta truncate">' + esc(st.name) + '</h4>' +
+                  '<div class="flex flex-wrap items-center gap-2 mt-1 text-xs text-[#65736A]">' +
+                    '<span class="font-mono bg-[#EFF2EF] px-1.5 py-0.5 rounded text-[11px] font-semibold">' + esc(st.station_id) + '</span>' +
+                    (hasValidCoords(st)
+                      ? '<span class="inline-flex items-center gap-1 text-[11px] font-mono">' + (ICONS.map_pin || '') + st.latitude.toFixed(4) + ', ' + st.longitude.toFixed(4) + '</span>'
+                      : '<span class="text-[11px] text-[#65736A]/70 italic">GPS Pending</span>') +
+                  '</div>' +
+                '</div>' +
+                '<div class="flex items-center gap-1.5 shrink-0">' +
+                  renderStatusBadgeHtml(st) +
+                  '<button type="button" data-open-qr="' + esc(st.station_id) + '" title="QR GPS Provisioning" class="p-1.5 rounded-lg border border-[#E1E8E1] bg-white hover:bg-[#E9F3ED] text-[#14532D] transition-colors">' + (ICONS.qr_code || '') + '</button>' +
+                '</div>' +
+              '</div>' +
+              '<div class="grid grid-cols-4 gap-2 pt-3 border-t border-[#E1E8E1]/80 text-center">' +
+                '<div class="p-1.5 rounded-lg bg-[#E9F6F5]"><span class="text-[10px] text-[#65736A] font-medium block">Plastic</span><span class="text-xs font-mono font-bold text-[#38A6A0]">' + fmtMini(st, 'plastic') + '</span></div>' +
+                '<div class="p-1.5 rounded-lg bg-[#FCF5E9]"><span class="text-[10px] text-[#65736A] font-medium block">Paper</span><span class="text-xs font-mono font-bold text-[#D49A3A]">' + fmtMini(st, 'paper') + '</span></div>' +
+                '<div class="p-1.5 rounded-lg bg-[#F0F3F7]"><span class="text-[10px] text-[#65736A] font-medium block">Metal</span><span class="text-xs font-mono font-bold text-[#71849A]">' + fmtMini(st, 'metal') + '</span></div>' +
+                '<div class="p-1.5 rounded-lg bg-[#F4F2F0]"><span class="text-[10px] text-[#65736A] font-medium block">General</span><span class="text-xs font-mono font-bold text-[#776F68]">' + fmtMini(st, 'general') + '</span></div>' +
+              '</div>' +
+              '<div class="flex items-center justify-between gap-2 mt-3 text-[11px] text-[#65736A] pt-2 border-t border-[#E1E8E1]/50">' +
+                '<span class="inline-flex items-center gap-1.5"><span class="' + sigColor + '">' + (ICONS.signal || '') + '</span><span>' + esc(connLabel) + '</span></span>' +
+                '<span class="font-mono">' + (st.updated_at ? ('Reading ' + fmtTimeShort(st.updated_at)) : 'No reading') + '</span>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join('') + '</div>';
+
+    return (
+      '<div class="space-y-4">' +
+        '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-[#E5EAE4] shadow-[0_1px_2px_rgba(20,83,45,0.03)]">' +
+          '<div>' +
+            '<h3 class="font-bold text-sm text-[#14231B] font-jakarta inline-flex items-center gap-2"><span class="text-[#176B45]">' + (ICONS.navigation || '') + '</span><span>Campus Station Fleet</span></h3>' +
+            '<p class="text-xs text-[#65736A] m-0 mt-0.5">Real-time telemetry and operational condition across deployed university units</p>' +
+          '</div>' +
+          '<div class="flex items-center gap-1.5 flex-wrap">' + filterButtons + '</div>' +
+        '</div>' +
+        cardsHtml +
+      '</div>'
+    );
+  }
+
+  function renderStationInspectorCard() {
+    var st = getActiveStation();
+    if (!st) {
+      return '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-8 text-center text-[#65736A] space-y-2"><h4 class="font-bold text-sm text-[#14231B] font-jakarta">No Station Selected</h4><p class="text-xs max-w-xs mx-auto m-0">Select a station from Campus Station Fleet to inspect compartment fill gauges, QR GPS provisioning, and emptying controls.</p></div>';
+    }
+
+    var maxFillStr = (typeof st.max_fill_pct === 'number' && isFinite(st.max_fill_pct)) ? (Math.round(st.max_fill_pct) + '%') : 'N/A';
+
+    var gaugesHtml = COMPARTMENTS.map(function(cat) {
+      var meta = CAT_META[cat];
+      var pct = st.fill_levels ? st.fill_levels[cat] : null;
+      var hasErr = (st.sensor_error_categories || []).indexOf(cat) !== -1;
+      var isUnavail = typeof pct !== 'number' || !isFinite(pct);
+      var num = isUnavail ? 0 : Math.min(100, Math.max(0, pct));
+      var barColor = hasErr ? '#9A3412' : (isUnavail ? '#CBD5E1' : (num >= 85 ? '#C84F49' : (num >= 60 ? '#C48419' : meta.color)));
+      var pctColor = num >= 85 ? 'text-[#C84F49]' : (num >= 60 ? 'text-[#C48419]' : 'text-[#1A2620]');
+      var busy = state.inspectorEmptying === cat;
+
+      return (
+        '<div class="p-3 rounded-xl border border-[#E5EAE4] bg-[#F8F9F6] flex flex-col sm:flex-row sm:items-center justify-between gap-3">' +
+          '<div class="flex-1 space-y-1.5 min-w-0">' +
+            '<div class="flex items-center justify-between gap-2 text-xs">' +
+              '<span class="inline-flex items-center gap-1.5 font-semibold text-[#1A2620]"><span class="h-2.5 w-2.5 rounded-full shrink-0" style="background:' + meta.color + '"></span>' + esc(meta.label) + '</span>' +
+              (hasErr
+                ? '<span class="text-[10px] font-mono font-bold text-[#9A3412] bg-[#FFEDE5] px-1.5 py-0.5 rounded">SENSOR ERROR</span>'
+                : (isUnavail
+                  ? '<span class="text-[10px] font-bold text-[#606E66] bg-[#EFF2EF] px-2 py-0.5 rounded-full">N/A</span>'
+                  : '<span class="font-mono font-bold text-xs ' + pctColor + '">' + Math.round(num) + '%</span>')) +
+            '</div>' +
+            '<div class="w-full h-2 rounded-full bg-[#E5ECE6] overflow-hidden"><div class="h-full rounded-full transition-all duration-300" style="width:' + (hasErr ? 100 : (isUnavail ? 0 : num)) + '%;background:' + barColor + ';opacity:' + (hasErr ? '0.35' : '1') + '"></div></div>' +
+          '</div>' +
+          '<button type="button" data-insp-empty="' + cat + '" ' + (state.inspectorEmptying ? 'disabled' : '') + ' class="shrink-0 inline-flex items-center justify-center gap-1 h-8 px-3 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F2F7F3] text-[11px] font-semibold text-[#14231B] disabled:opacity-50">' +
+            (ICONS.trash || '') + '<span>' + (busy ? 'Emptying…' : 'Empty') + '</span>' +
+          '</button>' +
+        '</div>'
+      );
+    }).join('');
+
+    return (
+      '<section class="bg-white rounded-2xl border border-[#E5EAE4] shadow-[0_1px_3px_rgba(20,83,45,0.03)] overflow-hidden">' +
+        '<div class="px-5 py-4 border-b border-[#EDF1EC] flex flex-wrap items-start justify-between gap-3">' +
+          '<div class="min-w-0">' +
+            '<div class="flex flex-wrap items-center gap-2">' +
+              '<h3 class="font-bold text-sm text-[#14231B] font-jakarta">' + esc(st.name) + '</h3>' +
+              '<span class="font-mono text-xs px-2 py-0.5 rounded bg-[#EFF2EF] text-[#65736A] font-medium">' + esc(st.station_id) + '</span>' +
+            '</div>' +
+            '<div class="flex flex-wrap items-center gap-2 text-xs text-[#65736A] mt-1">' +
+              (hasValidCoords(st)
+                ? '<span class="inline-flex items-center gap-1 font-mono text-[11px]"><span class="text-[#14532D]">' + (ICONS.map_pin || '') + '</span>' + st.latitude.toFixed(4) + ', ' + st.longitude.toFixed(4) + '</span>'
+                : '<span class="italic">Coordinates Pending Provisioning</span>') +
+              '<span>•</span>' +
+              '<span>' + (st.updated_at ? ('Last bin reading: ' + fmtTimeShort(st.updated_at) + (st.is_stale ? ' (Stale)' : '')) : 'No reading') + '</span>' +
+            '</div>' +
+          '</div>' +
+          '<div class="flex items-center gap-2 shrink-0">' +
+            renderStatusBadgeHtml(st) +
+            '<button type="button" data-open-qr="' + esc(st.station_id) + '" title="Station GPS Provisioning" class="p-2 rounded-lg border border-[#DCE5DC] bg-white hover:bg-[#E9F3ED] text-[#14532D] transition-colors">' + (ICONS.qr_code || '') + '</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="p-5 space-y-4">' +
+          (state.inspectorSuccess ? '<div class="p-3 rounded-xl bg-[#E8F5EC] border border-[#BCE0C7] text-xs font-medium text-[#14532D]">' + esc(state.inspectorSuccess) + '</div>' : '') +
+          (state.inspectorError ? '<div class="p-3 rounded-xl bg-[#FFF0EE] border border-[#FADAD7] text-xs font-medium text-[#C84F49]">' + esc(state.inspectorError) + '</div>' : '') +
+          '<div class="space-y-3">' +
+            '<div class="flex items-center justify-between text-xs font-bold text-[#65736A] uppercase tracking-wider font-jakarta">' +
+              '<span>Compartment Fill Gauges</span>' +
+              '<span class="font-mono text-[#14231B]">Max Fill: ' + esc(maxFillStr) + '</span>' +
+            '</div>' +
+            '<div class="space-y-2.5">' + gaugesHtml + '</div>' +
+          '</div>' +
+          '<div class="pt-3 border-t border-[#E5EAE4] space-y-2.5">' +
+            '<div><label class="block text-[11px] font-semibold text-[#55645C] mb-1">Maintenance Notes (Optional)</label>' +
+            '<input id="insp-empty-notes" type="text" value="' + esc(state.inspectorNotes) + '" placeholder="e.g., Full liner replacement &amp; ToF calibration check" class="w-full h-9 px-3 text-xs border border-[#DCE5DC] rounded-xl bg-white text-[#1A2620]" /></div>' +
+            '<div class="flex flex-wrap items-center justify-between gap-2">' +
+              '<span class="text-xs text-[#65736A]">Reset all 4 compartments at once:</span>' +
+              '<button type="button" data-insp-empty="all" ' + (state.inspectorEmptying ? 'disabled' : '') + ' class="h-9 px-4 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold disabled:opacity-50">' +
+                (state.inspectorEmptying === 'all' ? 'Emptying Bins...' : 'Confirm Emptying Bins') +
+              '</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</section>'
+    );
+  }
+
+  function renderHardwareDiagnosticsSection() {
+    var rows = (state.stations || []).map(function(st) {
+      var h = computeStationHealth(st);
+      var wifiCls = st.has_sensor_error ? 'text-[#9A3412]' : (h.isLive ? 'text-[#48A868]' : 'text-[#65736A]');
+      return '<tr class="hover:bg-[#E9F3ED]/30 transition-colors">' +
+        '<td class="py-3 px-4 font-mono text-xs"><span class="inline-flex items-center gap-2"><span class="' + wifiCls + '">' + (ICONS.wifi || '') + '</span><span class="text-[#65736A]">Unverified (devices restricted)</span></span></td>' +
+        '<td class="py-3 px-4 font-medium text-[#14231B]">' + esc(st.name) + ' <span class="font-mono text-[11px] text-[#65736A]">(' + esc(st.station_id) + ')</span></td>' +
+        '<td class="py-3 px-4">' + renderStatusBadgeHtml(st) + '</td>' +
+        '<td class="py-3 px-4 font-mono text-[11px] text-[#65736A]">' + esc(formatSensorSummary(st, h)) + '</td>' +
+        '<td class="py-3 px-4 font-mono text-[11px] text-[#65736A]"><span class="inline-flex items-center gap-1">' + (ICONS.clock || '') + (st.updated_at ? (fmtTimeShort(st.updated_at) + (st.is_stale ? ' (Stale)' : '')) : 'No reading') + '</span></td>' +
+      '</tr>';
+    }).join('');
+
+    var simBins = [];
+    (state.adminStations || []).forEach(function(st) {
+      (st.bins || []).forEach(function(b) {
+        if (b && b.bin_id && b.is_active !== false) {
+          simBins.push({
+            bin_id: b.bin_id,
+            label: st.station_code + ' — ' + (b.category_name || 'Bin') + ' (' + String(b.bin_id).slice(0, 8) + ')'
+          });
+        }
+      });
+    });
+    if (!state.simBinId && simBins.length > 0) state.simBinId = simBins[0].bin_id;
+
+    var simOpts = simBins.map(function(b) {
+      return '<option value="' + esc(b.bin_id) + '"' + (b.bin_id === state.simBinId ? ' selected' : '') + '>' + esc(b.label) + '</option>';
+    }).join('');
+
+    return (
+      '<section class="bg-white rounded-2xl border border-[#E5EAE4] shadow-[0_1px_3px_rgba(20,83,45,0.03)] overflow-hidden">' +
+        '<div class="px-5 py-4 border-b border-[#EDF1EC]">' +
+          '<h3 class="font-bold text-sm sm:text-base text-[#14231B] font-jakarta inline-flex items-center gap-2"><span class="text-[#176B45]">' + (ICONS.cpu || '') + '</span><span>Hardware Controllers &amp; Sensor Telemetry</span></h3>' +
+          '<p class="text-xs text-[#65736A] m-0 mt-0.5">Live ESP32-S3 controller connectivity, ToF distance sensor telemetry stream, and safe non-hardware bin simulator</p>' +
+        '</div>' +
+        '<div class="overflow-x-auto"><table class="w-full text-left text-xs"><thead class="bg-[#F7F8F4] text-[#65736A] uppercase tracking-wider font-semibold border-b border-[#E1E8E1] text-[11px]"><tr><th class="py-2.5 px-4">Device Registration</th><th class="py-2.5 px-4">Target Unit</th><th class="py-2.5 px-4">Telemetry Health</th><th class="py-2.5 px-4">Sensor Readings</th><th class="py-2.5 px-4">Last Bin Reading</th></tr></thead><tbody class="divide-y divide-[#E1E8E1]">' + rows + '</tbody></table></div>' +
+        '<div class="p-5 border-t border-[#EDF1EC] space-y-4">' +
+          '<div class="p-4 rounded-xl bg-[#F7F8F4] border border-[#E1E8E1] text-xs text-[#65736A] leading-relaxed">' +
+            '<strong class="text-[#202A25]">Hardware Telemetry Stream:</strong> Live sensor telemetry is ingested from ESP32-S3 nodes via <code>POST /api/telemetry/fill-levels</code>. Below, ADMIN accounts can safely simulate fill readings on bins without active physical sensors (never overwrites live HARDWARE telemetry).' +
+          '</div>' +
+          (simBins.length > 0
+            ? '<form id="diag-sim-form" class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end text-xs">' +
+                '<div class="md:col-span-5"><label class="block font-semibold text-[#14231B] mb-1">Simulate Target Bin</label><select id="diag-sim-bin" class="w-full h-9 px-3 rounded-xl border border-[#DCE5DC] bg-white">' + simOpts + '</select></div>' +
+                '<div class="md:col-span-3"><label class="block font-semibold text-[#14231B] mb-1">Status</label><select id="diag-sim-status" class="w-full h-9 px-3 rounded-xl border border-[#DCE5DC] bg-white"><option value="NORMAL"' + (state.simStatus !== 'SENSOR_ERROR' ? ' selected' : '') + '>NORMAL</option><option value="SENSOR_ERROR"' + (state.simStatus === 'SENSOR_ERROR' ? ' selected' : '') + '>SENSOR_ERROR</option></select></div>' +
+                '<div class="md:col-span-2"><label class="block font-semibold text-[#14231B] mb-1">Fill % (0–100)</label><input id="diag-sim-fill" type="number" min="0" max="100" step="1" value="' + esc(state.simFillPct) + '" class="w-full h-9 px-3 rounded-xl border border-[#DCE5DC] bg-white" /></div>' +
+                '<div class="md:col-span-2"><button type="submit" id="diag-sim-submit" class="w-full h-9 px-4 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold">Simulate Fill</button></div>' +
+              '</form>'
+            : '') +
+        '</div>' +
+      '</section>'
+    );
+  }
+
+  function renderStationManagement() {
+    return (
+      '<div class="space-y-5">' +
+        renderStationRegistryCard() +
+        '<div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">' +
+          '<div class="lg:col-span-7 min-w-0">' + renderCampusStationFleetCard() + '</div>' +
+          '<div class="lg:col-span-5 min-w-0">' + renderStationInspectorCard() + '</div>' +
+        '</div>' +
+        renderHardwareDiagnosticsSection() +
+      '</div>'
+    );
+  }
+
+  /* =====================================================================
+   * 4. STAFF AREAS TAB (Janitor Work-Area Assignments)
+   * ===================================================================== */
+  function renderStaffAreas() {
+    var sel = state.janitors.find(function(j) { return j.user_id === state.selectedJanitorId; }) || null;
+    var onCampus = state.janitorStations.filter(function(s) { return s.campus_zone !== 'OFF_CAMPUS'; });
+    var offCampus = state.janitorStations.filter(function(s) { return s.campus_zone === 'OFF_CAMPUS'; });
+
+    var migrationBanner = state.janitorMigrationReq
+      ? '<div class="rounded-2xl border border-[#FDE8BF] bg-[#FFF6E4] px-4 py-3 text-xs text-[#9A6310]"><strong>Supabase Migration Needed:</strong> ' + esc(state.janitorMigrationHint) + '</div>'
+      : '';
+
+    var roster = state.janitors.map(function(j) {
+      var isSel = j.user_id === state.selectedJanitorId;
+      var isCustom = j.assignment_mode === 'CUSTOM';
+      return '<button type="button" data-select-janitor="' + esc(j.user_id) + '" class="w-full text-left rounded-xl border p-3 transition-colors space-y-1 ' +
+        (isSel ? 'border-[#14532D] bg-[#F3F8F4]' : 'border-[#E8EEE8] bg-white hover:bg-[#FAFBF9]') + '">' +
+        '<div class="flex items-center justify-between gap-2"><span class="text-xs font-bold text-[#14231B] truncate">' + esc(j.full_name) + '</span><span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ' + (j.is_active ? 'bg-[#E9F4EC] text-[#14532D]' : 'bg-[#F3F4F6] text-[#6B7280]') + '">' + (j.is_active ? 'Active' : 'Inactive') + '</span></div>' +
+        (j.email ? '<div class="text-[11px] text-[#617067] truncate">' + esc(j.email) + '</div>' : '') +
+        '<div><span class="inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold border ' + (isCustom ? 'bg-[#EEF5F0] text-[#14532D] border-[#CBE4D3]' : 'bg-[#FFF6E4] text-[#9A6310] border-[#FDE8BF]') + '">' +
+          (isCustom ? 'Custom · ' + j.assigned_station_codes.length + ' Station(s)' : 'Default · On-Campus Only (' + j.effective_station_count + ')') + '</span></div>' +
+      '</button>';
+    }).join('');
+
+    function renderZoneBoxes(list, accentBorder) {
+      if (!list.length) return '<p class="text-xs text-[#617067] italic">No stations in this zone yet.</p>';
+      return '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">' + list.map(function(st) {
+        var checked = state.janitorDraftCodes.indexOf(st.station_code) !== -1;
+        return '<label class="flex items-start gap-3 rounded-xl border p-3 cursor-pointer ' + (checked ? accentBorder : 'border-[#E5EAE4] bg-white') + '">' +
+          '<input type="checkbox" data-janitor-station="' + esc(st.station_code) + '"' + (checked ? ' checked' : '') + ' class="mt-0.5 h-4 w-4 accent-[#14532D]" />' +
+          '<div class="min-w-0"><div class="text-xs font-bold text-[#14231B] truncate">' + esc(st.station_name) + '</div><div class="text-[11px] text-[#617067] truncate"><span class="font-mono">' + esc(st.station_code) + '</span>' + (st.location_name ? ' · ' + esc(st.location_name) : '') + '</div></div>' +
+        '</label>';
+      }).join('') + '</div>';
+    }
+
+    return (
+      '<div class="space-y-5">' +
+        '<section class="bg-white rounded-2xl border border-[#E5EAE4] px-5 py-4 flex flex-wrap items-center justify-between gap-3">' +
+          '<div><h2 class="font-jakarta text-base sm:text-lg font-extrabold text-[#14231B]">Janitor Work-Area Assignments</h2><p class="text-xs text-[#617067] m-0">Unassigned janitors default to On-Campus stations only. Off-Campus stations remain blocked unless explicitly assigned.</p></div>' +
+          '<button type="button" id="janitors-refresh-btn" class="h-9 px-3.5 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F3F7F4] text-xs font-semibold text-[#14532D]">Refresh</button>' +
+        '</section>' +
+        migrationBanner +
+        (state.janitors.length === 0
+          ? '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-10 text-center text-xs text-[#617067]">No JANITOR accounts found yet.</div>'
+          : '<div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">' +
+              '<div class="lg:col-span-4 bg-white rounded-2xl border border-[#E5EAE4] p-4 space-y-2"><div class="text-xs font-bold text-[#14231B] pb-1 border-b border-[#EFF3EE]">Janitor Staff (' + state.janitors.length + ')</div>' + roster + '</div>' +
+              '<div class="lg:col-span-8 bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-4">' +
+                (sel
+                  ? '<div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#EFF3EE]"><div><h3 class="font-jakarta text-sm sm:text-base font-bold text-[#14231B]">Work Area for ' + esc(sel.full_name) + '</h3><p class="text-xs text-[#617067] m-0">' + (state.janitorDraftCodes.length === 0 ? 'Unassigned mode: covers all On-Campus stations and blocks Off-Campus.' : 'Custom mode: strictly limited to ' + state.janitorDraftCodes.length + ' selected station(s).') + '</p></div><div class="flex flex-wrap gap-1.5"><button type="button" id="jan-sel-oncampus" class="rounded-full border border-[#DCE5DC] bg-[#F8FAF8] px-3 py-1 text-[11px] font-semibold text-[#14532D]">Select On-Campus</button><button type="button" id="jan-sel-all" class="rounded-full border border-[#DCE5DC] bg-[#F8FAF8] px-3 py-1 text-[11px] font-semibold text-[#14532D]">Select All</button><button type="button" id="jan-reset-def" class="rounded-full border border-[#E5EAE4] bg-white px-3 py-1 text-[11px] font-semibold text-[#617067]">Reset Default</button></div></div>' +
+                    '<div class="space-y-2"><div class="text-xs font-bold text-[#14532D]">On-Campus Stations (' + onCampus.length + ')</div>' + renderZoneBoxes(onCampus, 'border-[#14532D] bg-[#F3F8F4]') + '</div>' +
+                    '<div class="space-y-2 pt-2 border-t border-[#EFF3EE]"><div class="text-xs font-bold text-[#9A6310]">Off-Campus / External Stations (' + offCampus.length + ')</div>' + renderZoneBoxes(offCampus, 'border-[#C48419] bg-[#FFF8EB]') + '</div>' +
+                    '<div class="pt-3 border-t border-[#EFF3EE] flex justify-end"><button type="button" id="jan-save-btn" class="h-10 px-5 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold">Save Work Area</button></div>'
+                  : '') +
+              '</div>' +
+            '</div>') +
+      '</div>'
+    );
+  }
+
+  /* =====================================================================
+   * 5. ANALYTICS TAB (Student Sorting Behavior Analytics + CSV Export)
+   * ===================================================================== */
   function renderAnalytics() {
     var d = state.behaviorReport;
     var scopeLabel = state.stationFilter === 'all' ? 'All Campus Stations' : state.stationFilter;
@@ -510,7 +1083,6 @@ _DASHBOARD_JS = r"""
     var contamCls = d.contamination_rate_pct == null ? 'bg-[#F3F6F3] text-[#65736A]'
       : (d.contamination_rate_pct <= 15 ? 'bg-[#E9F4EC] text-[#14532D]' : (d.contamination_rate_pct <= 30 ? 'bg-[#FFF6E4] text-[#9A6310]' : 'bg-[#FFF0EE] text-[#B93832]'));
 
-    // Confusion Matrix
     var maxOff = 1;
     COMPARTMENTS.forEach(function(r) {
       COMPARTMENTS.forEach(function(c) {
@@ -598,120 +1170,168 @@ _DASHBOARD_JS = r"""
     );
   }
 
-  function renderStaffAreas() {
-    var sel = state.janitors.find(function(j) { return j.user_id === state.selectedJanitorId; }) || null;
-    var onCampus = state.janitorStations.filter(function(s) { return s.campus_zone !== 'OFF_CAMPUS'; });
-    var offCampus = state.janitorStations.filter(function(s) { return s.campus_zone === 'OFF_CAMPUS'; });
-
-    var migrationBanner = state.janitorMigrationReq
-      ? '<div class="rounded-2xl border border-[#FDE8BF] bg-[#FFF6E4] px-4 py-3 text-xs text-[#9A6310]"><strong>Supabase Migration Needed:</strong> ' + esc(state.janitorMigrationHint) + '</div>'
-      : '';
-
-    var roster = state.janitors.map(function(j) {
-      var isSel = j.user_id === state.selectedJanitorId;
-      var isCustom = j.assignment_mode === 'CUSTOM';
-      return '<button type="button" data-select-janitor="' + esc(j.user_id) + '" class="w-full text-left rounded-xl border p-3 transition-colors space-y-1 ' +
-        (isSel ? 'border-[#14532D] bg-[#F3F8F4]' : 'border-[#E8EEE8] bg-white hover:bg-[#FAFBF9]') + '">' +
-        '<div class="flex items-center justify-between gap-2"><span class="text-xs font-bold text-[#14231B] truncate">' + esc(j.full_name) + '</span><span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ' + (j.is_active ? 'bg-[#E9F4EC] text-[#14532D]' : 'bg-[#F3F4F6] text-[#6B7280]') + '">' + (j.is_active ? 'Active' : 'Inactive') + '</span></div>' +
-        (j.email ? '<div class="text-[11px] text-[#617067] truncate">' + esc(j.email) + '</div>' : '') +
-        '<div><span class="inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold border ' + (isCustom ? 'bg-[#EEF5F0] text-[#14532D] border-[#CBE4D3]' : 'bg-[#FFF6E4] text-[#9A6310] border-[#FDE8BF]') + '">' +
-          (isCustom ? 'Custom · ' + j.assigned_station_codes.length + ' Station(s)' : 'Default · On-Campus Only (' + j.effective_station_count + ')') + '</span></div>' +
-      '</button>';
-    }).join('');
-
-    function renderZoneBoxes(list, accentBorder) {
-      if (!list.length) return '<p class="text-xs text-[#617067] italic">No stations in this zone yet.</p>';
-      return '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">' + list.map(function(st) {
-        var checked = state.janitorDraftCodes.indexOf(st.station_code) !== -1;
-        return '<label class="flex items-start gap-3 rounded-xl border p-3 cursor-pointer ' + (checked ? accentBorder : 'border-[#E5EAE4] bg-white') + '">' +
-          '<input type="checkbox" data-janitor-station="' + esc(st.station_code) + '"' + (checked ? ' checked' : '') + ' class="mt-0.5 h-4 w-4 accent-[#14532D]" />' +
-          '<div class="min-w-0"><div class="text-xs font-bold text-[#14231B] truncate">' + esc(st.station_name) + '</div><div class="text-[11px] text-[#617067] truncate"><span class="font-mono">' + esc(st.station_code) + '</span>' + (st.location_name ? ' · ' + esc(st.location_name) : '') + '</div></div>' +
-        '</label>';
-      }).join('') + '</div>';
-    }
-
-    return (
-      '<div class="space-y-5">' +
-        '<section class="bg-white rounded-2xl border border-[#E5EAE4] px-5 py-4 flex flex-wrap items-center justify-between gap-3">' +
-          '<div><h2 class="font-jakarta text-base sm:text-lg font-extrabold text-[#14231B]">Janitor Work-Area Assignments</h2><p class="text-xs text-[#617067] m-0">Unassigned janitors default to On-Campus stations only. Off-Campus stations remain blocked unless explicitly assigned.</p></div>' +
-          '<button type="button" id="janitors-refresh-btn" class="h-9 px-3.5 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F3F7F4] text-xs font-semibold text-[#14532D]">Refresh</button>' +
-        '</section>' +
-        migrationBanner +
-        (state.janitors.length === 0
-          ? '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-10 text-center text-xs text-[#617067]">No JANITOR accounts found yet.</div>'
-          : '<div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">' +
-              '<div class="lg:col-span-4 bg-white rounded-2xl border border-[#E5EAE4] p-4 space-y-2"><div class="text-xs font-bold text-[#14231B] pb-1 border-b border-[#EFF3EE]">Janitor Staff (' + state.janitors.length + ')</div>' + roster + '</div>' +
-              '<div class="lg:col-span-8 bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-4">' +
-                (sel
-                  ? '<div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#EFF3EE]"><div><h3 class="font-jakarta text-sm sm:text-base font-bold text-[#14231B]">Work Area for ' + esc(sel.full_name) + '</h3><p class="text-xs text-[#617067] m-0">' + (state.janitorDraftCodes.length === 0 ? 'Unassigned mode: covers all On-Campus stations and blocks Off-Campus.' : 'Custom mode: strictly limited to ' + state.janitorDraftCodes.length + ' selected station(s).') + '</p></div><div class="flex flex-wrap gap-1.5"><button type="button" id="jan-sel-oncampus" class="rounded-full border border-[#DCE5DC] bg-[#F8FAF8] px-3 py-1 text-[11px] font-semibold text-[#14532D]">Select On-Campus</button><button type="button" id="jan-sel-all" class="rounded-full border border-[#DCE5DC] bg-[#F8FAF8] px-3 py-1 text-[11px] font-semibold text-[#14532D]">Select All</button><button type="button" id="jan-reset-def" class="rounded-full border border-[#E5EAE4] bg-white px-3 py-1 text-[11px] font-semibold text-[#617067]">Reset Default</button></div></div>' +
-                    '<div class="space-y-2"><div class="text-xs font-bold text-[#14532D]">On-Campus Stations (' + onCampus.length + ')</div>' + renderZoneBoxes(onCampus, 'border-[#14532D] bg-[#F3F8F4]') + '</div>' +
-                    '<div class="space-y-2 pt-2 border-t border-[#EFF3EE]"><div class="text-xs font-bold text-[#9A6310]">Off-Campus / External Stations (' + offCampus.length + ')</div>' + renderZoneBoxes(offCampus, 'border-[#C48419] bg-[#FFF8EB]') + '</div>' +
-                    '<div class="pt-3 border-t border-[#EFF3EE] flex justify-end"><button type="button" id="jan-save-btn" class="h-10 px-5 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold">Save Work Area</button></div>'
-                  : '') +
-              '</div>' +
-            '</div>') +
-      '</div>'
-    );
-  }
-
-  function renderStationManagement() {
-    var rows = state.adminStations.map(function(st) {
-      var flCount = (st.floors || []).length;
-      var areaCount = (st.floors || []).reduce(function(s, f) { return s + (f.disposal_areas || []).length; }, 0);
-      var binCount = (st.bins || []).length;
-      var zoneBadge = st.campus_zone === 'OFF_CAMPUS'
-        ? '<span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase bg-[#FFF6E4] text-[#9A6310] border border-[#FDE8BF]">Off-Campus</span>'
-        : '<span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase bg-[#EEF5F0] text-[#14532D] border border-[#CBE4D3]">On-Campus</span>';
-      return '<tr class="hover:bg-[#F9FAFB]">' +
-        '<td class="px-5 py-3.5"><div class="flex items-center gap-3">' +
-          (st.image_url ? '<img src="' + esc(st.image_url) + '" alt="" class="h-10 w-14 rounded-lg object-cover border border-[#E5E7EB]" />' : '<div class="h-10 w-14 rounded-lg bg-[#F3F6F3] border border-dashed border-[#D1DDD3] grid place-items-center text-[10px] text-[#8B9A91]">No photo</div>') +
-          '<div><div class="font-semibold text-[#14231B]">' + esc(st.station_name) + '</div><div class="text-xs font-mono text-[#6B7280]">' + esc(st.station_code) + '</div></div>' +
-        '</div></td>' +
-        '<td class="px-5 py-3.5"><div class="flex items-center gap-1.5 text-xs">' + esc(st.location_name || 'Unset') + ' ' + zoneBadge + '</div><div class="text-[11px] text-[#6B7280] mt-0.5">' + (st.latitude != null && st.longitude != null ? st.latitude.toFixed(5) + ', ' + st.longitude.toFixed(5) : 'No GPS') + '</div></td>' +
-        '<td class="px-5 py-3.5"><span class="rounded-lg bg-[#F0FDF4] px-2.5 py-1 text-xs font-semibold text-[#176B45]">' + flCount + 'F · ' + areaCount + 'A · ' + binCount + 'B</span></td>' +
-        '<td class="px-5 py-3.5"><span class="rounded-full px-2.5 py-0.5 text-xs font-semibold ' + (st.is_active ? 'bg-[#DCFCE7] text-[#166534]' : 'bg-[#F3F4F6] text-[#6B7280]') + '">' + (st.is_active ? 'Active' : 'Inactive') + '</span></td>' +
-        '<td class="px-5 py-3.5 text-right"><div class="inline-flex gap-2"><button type="button" data-edit-station="' + esc(st.station_code) + '" class="rounded-lg border border-[#E5E7EB] bg-white hover:bg-[#F3F4F6] px-3 py-1.5 text-xs font-semibold">Edit</button><a href="/stations/' + encodeURIComponent(st.station_code) + '" target="_blank" class="rounded-lg border border-[#E5E7EB] bg-white hover:bg-[#F0FDF4] px-2.5 py-1.5 text-xs font-semibold text-[#176B45]">View</a></div></td>' +
-      '</tr>';
-    }).join('');
-
-    return (
-      '<div class="space-y-5">' +
-        '<div class="bg-white rounded-2xl border border-[#E5EAE4] px-5 py-4 flex flex-wrap items-center justify-between gap-3">' +
-          '<div><h2 class="font-jakarta text-base sm:text-lg font-extrabold text-[#14231B]">Station &amp; Hierarchy Registry</h2><p class="text-xs text-[#617067] m-0">Manage stations, campus zones (On-Campus / Off-Campus), floors, disposal areas, photos, and bins.</p></div>' +
-          '<div class="flex items-center gap-2">' +
-            '<button type="button" id="st-refresh-btn" class="h-9 px-3.5 rounded-full border border-[#DCE5DC] bg-white text-xs font-semibold text-[#14532D]">Refresh</button>' +
-            '<button type="button" id="st-new-btn" class="h-9 px-4 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold">+ New Station</button>' +
-          '</div>' +
-        '</div>' +
-        '<div class="bg-white rounded-2xl border border-[#E5EAE4] overflow-hidden">' +
-          (state.adminStations.length === 0
-            ? '<div class="py-12 text-center text-xs text-[#617067]">No stations loaded yet. Click Refresh or + New Station.</div>'
-            : '<div class="overflow-x-auto"><table class="w-full text-left text-xs"><thead class="border-b border-[#E5E7EB] bg-[#F7F8F4] text-[#6B7280] uppercase"><tr><th class="px-5 py-3">Station</th><th class="px-5 py-3">Location &amp; Zone</th><th class="px-5 py-3">Hierarchy</th><th class="px-5 py-3">Status</th><th class="px-5 py-3 text-right">Actions</th></tr></thead><tbody class="divide-y divide-[#E5E7EB]">' + rows + '</tbody></table></div>') +
-        '</div>' +
-      '</div>'
-    );
-  }
-
+  /* =====================================================================
+   * 6. DISPOSAL HISTORY TAB (AI Verified Waste Disposal Log)
+   * ===================================================================== */
   function renderDisposalHistory() {
     var evs = getScopedEvents();
     var rows = evs.map(function(ev) {
       var conf = ev.confidence <= 1 ? Math.round(ev.confidence * 100) : Math.round(ev.confidence);
+      var catDot = (CAT_META[ev.waste_category] && CAT_META[ev.waste_category].color) || '#65736A';
       var badge = ev.is_correct_sort === true
-        ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#E9F4EC] text-[#14532D]">Correct Sort</span>'
+        ? '<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#E9F3ED] text-[#176B45] border border-[#CDE3D5]">Correct Sort</span>'
         : (ev.is_correct_sort === false
-          ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#FFF0EE] text-[#B93832]">Sorting Error</span>'
-          : '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#F3F6F3] text-[#617067]">Recorded</span>');
-      return '<tr class="hover:bg-[#F4F8F5]/70"><td class="py-2.5 px-3 font-mono text-[11px] text-[#617067]">' + (ev.timestamp ? new Date(ev.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—') + '</td><td class="py-2.5 px-3 font-mono font-semibold">' + esc(ev.station_id) + '</td><td class="py-2.5 px-3 font-medium">' + esc(fmtCat(ev.waste_category)) + '</td><td class="py-2.5 px-3 text-[#55655C]">' + esc(fmtCat(ev.dropped_in_bin)) + '</td><td class="py-2.5 px-3 font-mono font-semibold">' + conf + '%</td><td class="py-2.5 px-3">' + badge + '</td></tr>';
+          ? '<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#FFF0EE] text-[#C84F49] border border-[#FADAD7]">Sorting Error</span>'
+          : '<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#EFF2EF] text-[#65736A] border border-[#E1E8E1]">Recorded</span>');
+      return '<tr class="hover:bg-[#E9F3ED]/30 transition-colors">' +
+        '<td class="py-3 px-4 font-mono text-[11px] text-[#65736A]"><span class="inline-flex items-center gap-1">' + (ICONS.clock || '') + fmtTimeFull(ev.timestamp) + '</span></td>' +
+        '<td class="py-3 px-4 font-mono font-semibold text-[#14231B]">' + esc(ev.station_id) + '</td>' +
+        '<td class="py-3 px-4"><span class="inline-flex items-center gap-1.5 font-medium"><span class="w-2 h-2 rounded-full" style="background:' + catDot + '"></span>' + esc(fmtCat(ev.waste_category)) + '</span></td>' +
+        '<td class="py-3 px-4 font-medium text-[#65736A]">' + esc(fmtCat(ev.dropped_in_bin)) + '</td>' +
+        '<td class="py-3 px-4 font-mono font-semibold">' + conf + '%</td>' +
+        '<td class="py-3 px-4">' + badge + '</td>' +
+      '</tr>';
     }).join('');
 
     return (
-      '<section class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-4">' +
-        '<div><h2 class="font-jakarta text-base font-bold text-[#14231B]">AI Verified Waste Disposal Log</h2><p class="text-xs text-[#617067] m-0">Confirmed via AI classification and physical IR break-beam sensors.</p></div>' +
+      '<section class="bg-white rounded-2xl border border-[#E5EAE4] shadow-[0_1px_3px_rgba(20,83,45,0.03)] overflow-hidden">' +
+        '<div class="px-5 py-4 border-b border-[#EDF1EC]">' +
+          '<h2 class="font-jakarta text-base font-bold text-[#14231B]">AI Verified Waste Disposal Log</h2>' +
+          '<p class="text-xs text-[#617067] m-0 mt-0.5">Ingested from AI inference backend and confirmed via physical IR break-beam sensor</p>' +
+        '</div>' +
         (evs.length === 0
-          ? '<div class="py-8 text-center text-xs text-[#617067]">No waste drop events recorded yet.</div>'
-          : '<div class="overflow-x-auto"><table class="w-full text-left text-xs"><thead class="bg-[#F7F9F6] text-[#5E6D64] border-y border-[#E5EAE4]"><tr><th class="py-2.5 px-3">Timestamp</th><th class="py-2.5 px-3">Station</th><th class="py-2.5 px-3">AI Prediction</th><th class="py-2.5 px-3">Deposited In</th><th class="py-2.5 px-3">Confidence</th><th class="py-2.5 px-3">Result</th></tr></thead><tbody class="divide-y divide-[#EEF2EE]">' + rows + '</tbody></table></div>') +
+          ? '<div class="p-10 text-center text-xs text-[#617067]">No waste drop events recorded today yet.</div>'
+          : '<div class="overflow-x-auto"><table class="w-full text-left text-xs"><thead class="bg-[#F7F8F4] text-[#65736A] uppercase tracking-wider text-[11px] border-b border-[#E1E8E1]"><tr><th class="py-2.5 px-4">Timestamp</th><th class="py-2.5 px-4">Station</th><th class="py-2.5 px-4">AI Prediction</th><th class="py-2.5 px-4">Deposited In</th><th class="py-2.5 px-4">Confidence</th><th class="py-2.5 px-4">Result</th></tr></thead><tbody class="divide-y divide-[#E1E8E1]">' + rows + '</tbody></table></div>') +
       '</section>'
     );
+  }
+
+  /* =====================================================================
+   * MODALS: (1) Station & Full Hierarchy CRUD, (2) QR GPS Provisioning,
+   *         (3) Priority Queue Confirm Emptying
+   * ===================================================================== */
+  function makeDefaultStationForm() {
+    var defCat = (state.wasteCategories[0] && state.wasteCategories[0].category_id) || '';
+    return {
+      station_code: '',
+      station_name: '',
+      location_name: '',
+      campus_zone: 'ON_CAMPUS',
+      latitude: '',
+      longitude: '',
+      description: '',
+      image_url: null,
+      is_active: true,
+      floors: [
+        {
+          clientKey: nextKey('floor'),
+          floor_id: null,
+          floor_name: '1F',
+          floor_order: '1',
+          is_active: true,
+          disposal_areas: [
+            {
+              clientKey: nextKey('area'),
+              area_id: null,
+              area_name: 'Main Entrance',
+              description: '',
+              is_active: true,
+              bins: defCat ? [{ clientKey: nextKey('bin'), bin_id: null, category_id: defCat, capacity_liters: '60', is_active: true }] : []
+            }
+          ]
+        }
+      ]
+    };
+  }
+
+  function adminStationToForm(st) {
+    var floors = (st.floors || []).map(function(f, fi) {
+      return {
+        clientKey: f.floor_id || nextKey('fl-' + fi),
+        floor_id: f.floor_id || null,
+        floor_name: f.floor_name || ((fi + 1) + 'F'),
+        floor_order: String(f.floor_order != null ? f.floor_order : (fi + 1)),
+        is_active: f.is_active !== false,
+        disposal_areas: (f.disposal_areas || []).map(function(a, ai) {
+          return {
+            clientKey: a.area_id || nextKey('ar-' + ai),
+            area_id: a.area_id || null,
+            area_name: a.area_name || 'Main Area',
+            description: a.description || '',
+            is_active: a.is_active !== false,
+            bins: (a.bins || []).map(function(b, bi) {
+              return {
+                clientKey: b.bin_id || nextKey('bn-' + bi),
+                bin_id: b.bin_id || null,
+                category_id: b.category_id,
+                capacity_liters: String(b.capacity_liters || 60),
+                is_active: b.is_active !== false
+              };
+            })
+          };
+        })
+      };
+    });
+
+    if (floors.length === 0) {
+      floors = [{
+        clientKey: nextKey('floor'),
+        floor_id: null,
+        floor_name: '1F',
+        floor_order: '1',
+        is_active: true,
+        disposal_areas: [{
+          clientKey: nextKey('area'),
+          area_id: null,
+          area_name: 'Main Area',
+          description: '',
+          is_active: true,
+          bins: (st.bins || []).map(function(b, bi) {
+            return {
+              clientKey: b.bin_id || nextKey('bn-' + bi),
+              bin_id: b.bin_id || null,
+              category_id: b.category_id,
+              capacity_liters: String(b.capacity_liters || 60),
+              is_active: b.is_active !== false
+            };
+          })
+        }]
+      }];
+    }
+
+    return {
+      station_code: st.station_code,
+      station_name: st.station_name,
+      location_name: st.location_name || '',
+      campus_zone: st.campus_zone === 'OFF_CAMPUS' ? 'OFF_CAMPUS' : 'ON_CAMPUS',
+      latitude: st.latitude != null ? String(st.latitude) : '',
+      longitude: st.longitude != null ? String(st.longitude) : '',
+      description: st.description || '',
+      image_url: st.image_url || null,
+      is_active: Boolean(st.is_active),
+      floors: floors
+    };
+  }
+
+  function syncStationFormDraft() {
+    var f = state.stationForm;
+    if (!f) return;
+    var codeEl = document.getElementById('st-f-code');
+    var nameEl = document.getElementById('st-f-name');
+    var locEl = document.getElementById('st-f-loc');
+    var zoneEl = document.getElementById('st-f-zone');
+    var latEl = document.getElementById('st-f-lat');
+    var lngEl = document.getElementById('st-f-lng');
+    var descEl = document.getElementById('st-f-desc');
+    var actEl = document.getElementById('st-f-active');
+    if (codeEl && state.stationModalMode === 'create') f.station_code = codeEl.value;
+    if (nameEl) f.station_name = nameEl.value;
+    if (locEl) f.location_name = locEl.value;
+    if (zoneEl) f.campus_zone = zoneEl.value;
+    if (latEl) f.latitude = latEl.value;
+    if (lngEl) f.longitude = lngEl.value;
+    if (descEl) f.description = descEl.value;
+    if (actEl) f.is_active = actEl.checked;
   }
 
   function renderStationModal() {
@@ -722,110 +1342,140 @@ _DASHBOARD_JS = r"""
       modal.innerHTML = '';
       return;
     }
-    var f = state.stationForm;
-    var catOpts = state.wasteCategories.map(function(c) {
-      return '<option value="' + esc(c.category_id) + '">' + esc(c.category_name) + '</option>';
-    }).join('');
 
-    var binsHtml = (f.bins || []).map(function(b, idx) {
-      return '<div class="flex flex-wrap items-center gap-2 p-2.5 rounded-xl border border-[#E5EAE4] bg-[#FAFBF9]">' +
-        '<select data-bin-cat="' + idx + '" class="h-8 px-2 rounded-lg border border-[#D1D5DB] bg-white text-xs">' +
-          state.wasteCategories.map(function(c) {
-            return '<option value="' + esc(c.category_id) + '"' + (c.category_id === b.category_id ? ' selected' : '') + '>' + esc(c.category_name) + '</option>';
-          }).join('') +
-        '</select>' +
-        '<input type="number" min="1" data-bin-cap="' + idx + '" value="' + esc(b.capacity_liters || 60) + '" class="w-20 h-8 px-2 rounded-lg border border-[#D1D5DB] text-xs" placeholder="Liters" />' +
-        '<span class="text-[11px] text-[#617067]">L</span>' +
-        '<button type="button" data-del-bin="' + idx + '" class="ml-auto text-xs font-semibold text-[#C84F49]">Remove</button>' +
+    var f = state.stationForm;
+    var areaOpts = [];
+    (f.floors || []).forEach(function(fl) {
+      (fl.disposal_areas || []).forEach(function(ar) {
+        areaOpts.push({
+          key: ar.clientKey,
+          label: (fl.floor_name || 'Floor') + ' → ' + (ar.area_name || 'Area')
+        });
+      });
+    });
+
+    var floorsHtml = (f.floors || []).map(function(fl, fi) {
+      var collapsed = Boolean(state.collapsedFloors[fl.clientKey]);
+      var areasHtml = (fl.disposal_areas || []).map(function(ar, ai) {
+        var binsHtml = (ar.bins || []).map(function(bn, bi) {
+          var moveSel = areaOpts.length > 1
+            ? '<select data-move-bin="' + fi + '|' + ai + '|' + bi + '" title="Move bin to another area" class="h-8 max-w-[170px] px-2 rounded-lg border border-[#D1D5DB] bg-white text-[11px]">' +
+                areaOpts.map(function(o) { return '<option value="' + esc(o.key) + '"' + (o.key === ar.clientKey ? ' selected' : '') + '>' + esc(o.label) + '</option>'; }).join('') +
+              '</select>'
+            : '';
+          return '<div class="flex flex-wrap items-center gap-2 p-2 rounded-lg border border-[#E5EAE4] bg-white">' +
+            '<select data-bin-cat="' + fi + '|' + ai + '|' + bi + '" class="h-8 px-2 rounded-lg border border-[#D1D5DB] bg-white text-xs">' +
+              state.wasteCategories.map(function(c) {
+                return '<option value="' + esc(c.category_id) + '"' + (c.category_id === bn.category_id ? ' selected' : '') + '>' + esc(c.category_name) + '</option>';
+              }).join('') +
+            '</select>' +
+            '<input type="number" min="1" data-bin-cap="' + fi + '|' + ai + '|' + bi + '" value="' + esc(bn.capacity_liters || '60') + '" class="w-20 h-8 px-2 rounded-lg border border-[#D1D5DB] text-xs" />' +
+            '<span class="text-[11px] text-[#617067]">L</span>' +
+            '<label class="inline-flex items-center gap-1 text-[11px] font-medium"><input type="checkbox" data-bin-act="' + fi + '|' + ai + '|' + bi + '"' + (bn.is_active ? ' checked' : '') + ' class="h-3.5 w-3.5 accent-[#14532D]" /> Active</label>' +
+            '<div class="ml-auto flex items-center gap-1.5">' + moveSel +
+              (!bn.bin_id ? '<button type="button" data-del-bin="' + fi + '|' + ai + '|' + bi + '" class="text-[11px] font-semibold text-[#C84F49] px-1.5 py-0.5 rounded hover:bg-[#FFF0EE]">Remove</button>' : '') +
+            '</div>' +
+          '</div>';
+        }).join('');
+
+        return '<div class="rounded-xl border border-[#DCE5DC] bg-[#FAFBF9] p-3 space-y-2.5">' +
+          '<div class="flex flex-wrap items-center gap-2">' +
+            '<input type="text" data-area-name="' + fi + '|' + ai + '" value="' + esc(ar.area_name) + '" placeholder="Disposal Area Name *" class="flex-1 min-w-[150px] h-8 px-2.5 rounded-lg border border-[#D1D5DB] bg-white text-xs font-semibold" />' +
+            '<input type="text" data-area-desc="' + fi + '|' + ai + '" value="' + esc(ar.description || '') + '" placeholder="Area description (optional)" class="flex-1 min-w-[150px] h-8 px-2.5 rounded-lg border border-[#D1D5DB] bg-white text-xs" />' +
+            '<label class="inline-flex items-center gap-1 text-[11px] font-medium"><input type="checkbox" data-area-act="' + fi + '|' + ai + '"' + (ar.is_active ? ' checked' : '') + ' class="h-3.5 w-3.5 accent-[#14532D]" /> Active</label>' +
+            (!ar.area_id ? '<button type="button" data-del-area="' + fi + '|' + ai + '" class="text-[11px] font-semibold text-[#C84F49]">Remove</button>' : '') +
+          '</div>' +
+          '<div class="space-y-1.5">' + (binsHtml || '<p class="text-[11px] text-[#617067] m-0">No bins in this area yet.</p>') + '</div>' +
+          '<button type="button" data-add-bin="' + fi + '|' + ai + '" class="rounded-full bg-[#EEF5F0] hover:bg-[#DCECE1] text-[#14532D] px-3 py-1 text-[11px] font-semibold">+ Add Bin</button>' +
+        '</div>';
+      }).join('');
+
+      return '<div class="rounded-xl border border-[#DCE5DC] bg-white overflow-hidden">' +
+        '<div class="px-3.5 py-2.5 bg-[#F4F7F4] border-b border-[#E5EAE4] flex flex-wrap items-center gap-2">' +
+          '<button type="button" data-toggle-floor="' + esc(fl.clientKey) + '" class="text-xs font-bold text-[#14532D] px-1">' + (collapsed ? '▸' : '▾') + '</button>' +
+          '<input type="text" data-floor-name="' + fi + '" value="' + esc(fl.floor_name) + '" placeholder="Floor (e.g. 1F)" class="w-28 h-8 px-2.5 rounded-lg border border-[#D1D5DB] bg-white text-xs font-bold" />' +
+          '<input type="number" data-floor-order="' + fi + '" value="' + esc(fl.floor_order) + '" title="Floor sort order" class="w-16 h-8 px-2 rounded-lg border border-[#D1D5DB] bg-white text-xs" />' +
+          '<label class="inline-flex items-center gap-1 text-[11px] font-medium"><input type="checkbox" data-floor-act="' + fi + '"' + (fl.is_active ? ' checked' : '') + ' class="h-3.5 w-3.5 accent-[#14532D]" /> Active</label>' +
+          '<button type="button" data-add-area="' + fi + '" class="ml-auto rounded-full bg-white border border-[#DCE5DC] text-[#14532D] px-2.5 py-1 text-[11px] font-semibold">+ Add Area</button>' +
+          (!fl.floor_id ? '<button type="button" data-del-floor="' + fi + '" class="text-[11px] font-semibold text-[#C84F49]">Remove Floor</button>' : '') +
+        '</div>' +
+        (collapsed ? '' : '<div class="p-3 space-y-2.5">' + (areasHtml || '<p class="text-[11px] text-[#617067] m-0">Add at least one disposal area on this floor.</p>') + '</div>') +
       '</div>';
     }).join('');
 
     modal.innerHTML =
-      '<div class="fixed inset-0 z-[1100] flex items-center justify-center bg-black/50 p-4">' +
-        '<form id="st-modal-form" class="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl bg-white border border-[#DCE5DC] shadow-2xl overflow-hidden">' +
-          '<div class="px-6 py-4 bg-[#F7F8F4] border-b border-[#E5E7EB] flex items-center justify-between"><h3 class="font-jakarta text-base font-bold text-[#14231B]">' + (state.stationModalMode === 'create' ? 'Create Station' : 'Edit Station: ' + esc(state.editingCode)) + '</h3><button type="button" id="st-modal-close" class="text-sm text-[#617067]">✕</button></div>' +
-          '<div class="p-6 overflow-y-auto space-y-4 text-xs">' +
+      '<div id="st-modal-backdrop" class="fixed inset-0 z-[1100] flex items-center justify-center bg-black/50 backdrop-blur-xs p-3 sm:p-5">' +
+        '<form id="st-modal-form" class="w-full max-w-3xl max-h-[92vh] flex flex-col rounded-2xl bg-white border border-[#DCE5DC] shadow-2xl overflow-hidden">' +
+          '<div class="shrink-0 px-5 sm:px-6 py-4 bg-[#F7F8F4] border-b border-[#E5E7EB] flex items-center justify-between">' +
+            '<h3 class="font-jakarta text-base font-bold text-[#14231B]">' + (state.stationModalMode === 'create' ? 'Create Campus Station' : 'Edit Station: ' + esc(state.editingCode)) + '</h3>' +
+            '<button type="button" id="st-modal-close" class="text-sm text-[#617067] hover:text-[#14231B] px-1">✕</button>' +
+          '</div>' +
+          '<div class="flex-1 min-h-0 overflow-y-auto p-5 sm:p-6 space-y-4 text-xs">' +
+            (state.stationModalError ? '<div class="p-3 rounded-xl bg-[#FFF0EE] border border-[#FADAD7] text-[#B93832] font-medium">' + esc(state.stationModalError) + '</div>' : '') +
             '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
-              '<div><label class="block font-semibold mb-1">Station Code *</label><input id="st-f-code" required ' + (state.stationModalMode === 'edit' ? 'disabled' : '') + ' value="' + esc(f.station_code) + '" class="w-full h-9 px-3 rounded-xl border border-[#D1D5DB] disabled:bg-[#F3F4F6]" /></div>' +
-              '<div><label class="block font-semibold mb-1">Station Name *</label><input id="st-f-name" required value="' + esc(f.station_name) + '" class="w-full h-9 px-3 rounded-xl border border-[#D1D5DB]" /></div>' +
-              '<div><label class="block font-semibold mb-1">Location Name *</label><input id="st-f-loc" required value="' + esc(f.location_name) + '" class="w-full h-9 px-3 rounded-xl border border-[#D1D5DB]" /></div>' +
+              '<div><label class="block font-semibold mb-1">Station Code *</label><input id="st-f-code" required ' + (state.stationModalMode === 'edit' ? 'disabled' : '') + ' value="' + esc(f.station_code) + '" placeholder="e.g. ST-DELTA-1F" class="w-full h-9 px-3 rounded-xl border border-[#D1D5DB] disabled:bg-[#F3F4F6]" /></div>' +
+              '<div><label class="block font-semibold mb-1">Station Name *</label><input id="st-f-name" required value="' + esc(f.station_name) + '" placeholder="Delta Building 1F" class="w-full h-9 px-3 rounded-xl border border-[#D1D5DB]" /></div>' +
+              '<div><label class="block font-semibold mb-1">Location Name *</label><input id="st-f-loc" required value="' + esc(f.location_name) + '" placeholder="Main Lobby" class="w-full h-9 px-3 rounded-xl border border-[#D1D5DB]" /></div>' +
               '<div><label class="block font-semibold mb-1">Campus Area Zone *</label><select id="st-f-zone" class="w-full h-9 px-3 rounded-xl border border-[#D1D5DB] bg-white"><option value="ON_CAMPUS"' + (f.campus_zone !== 'OFF_CAMPUS' ? ' selected' : '') + '>On-Campus (Default Janitor Coverage)</option><option value="OFF_CAMPUS"' + (f.campus_zone === 'OFF_CAMPUS' ? ' selected' : '') + '>Off-Campus (Requires Explicit Assignment)</option></select></div>' +
               '<div><label class="block font-semibold mb-1">Latitude</label><input id="st-f-lat" value="' + esc(f.latitude) + '" placeholder="24.7961" class="w-full h-9 px-3 rounded-xl border border-[#D1D5DB]" /></div>' +
               '<div><label class="block font-semibold mb-1">Longitude</label><input id="st-f-lng" value="' + esc(f.longitude) + '" placeholder="120.9967" class="w-full h-9 px-3 rounded-xl border border-[#D1D5DB]" /></div>' +
             '</div>' +
-            '<div><label class="block font-semibold mb-1">Description</label><input id="st-f-desc" value="' + esc(f.description) + '" class="w-full h-9 px-3 rounded-xl border border-[#D1D5DB]" /></div>' +
-            '<div class="flex flex-wrap items-center gap-3">' +
-              '<label class="inline-flex items-center gap-2 font-semibold"><input id="st-f-active" type="checkbox"' + (f.is_active ? ' checked' : '') + ' class="h-4 w-4 accent-[#14532D]" /> Station is Active</label>' +
-              '<label class="ml-auto inline-flex items-center gap-2 rounded-full border border-[#DCE5DC] px-3 py-1.5 font-semibold text-[#14532D] cursor-pointer hover:bg-[#F3F8F4]">Upload Photo<input id="st-f-photo" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" /></label>' +
+            '<div><label class="block font-semibold mb-1">Description</label><input id="st-f-desc" value="' + esc(f.description) + '" placeholder="Optional landmark notes" class="w-full h-9 px-3 rounded-xl border border-[#D1D5DB]" /></div>' +
+            '<div class="rounded-xl border border-[#DCE5DC] bg-[#F8FAF8] p-3.5 flex flex-wrap items-center gap-3">' +
+              (f.image_url
+                ? '<img src="' + esc(f.image_url) + '" alt="Preview" class="h-14 w-20 rounded-lg object-cover border border-[#DCE5DC]" />'
+                : '<div class="h-14 w-20 rounded-lg border border-dashed border-[#C7D6CA] bg-white grid place-items-center text-[10px] text-[#7D8C83]">No photo</div>') +
+              '<div class="flex-1 min-w-[160px]"><div class="font-bold text-[#14231B]">Station Photo</div><div class="text-[11px] text-[#617067]">JPEG, PNG, or WebP up to 5 MB (Supabase station-photos bucket)</div>' +
+                (state.stationPhotoError ? '<div class="text-[11px] text-[#C84F49] mt-0.5">' + esc(state.stationPhotoError) + '</div>' : '') +
+              '</div>' +
+              '<div class="flex items-center gap-2">' +
+                '<label class="inline-flex items-center gap-1.5 rounded-full border border-[#DCE5DC] bg-white px-3 py-1.5 font-semibold text-[#14532D] cursor-pointer hover:bg-[#F3F8F4]">' + (state.stationUploadingPhoto ? 'Uploading…' : 'Upload Photo') + '<input id="st-f-photo" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" /></label>' +
+                (f.image_url ? '<button type="button" id="st-f-remove-photo" class="rounded-full border border-[#FADAD7] bg-[#FFF0EE] px-3 py-1.5 font-semibold text-[#C84F49]">Remove</button>' : '') +
+              '</div>' +
             '</div>' +
-            (f.image_url ? '<div class="text-[11px] text-[#14532D]">Photo attached: <span class="font-mono">' + esc(f.image_url.slice(0, 60)) + '...</span></div>' : '') +
-            '<div class="space-y-2 pt-2 border-t border-[#EFF3EE]">' +
-              '<div class="flex items-center justify-between"><span class="font-bold">Configured Bins (1F · Main Area)</span><button type="button" id="st-add-bin" class="rounded-full bg-[#EEF5F0] text-[#14532D] px-3 py-1 font-semibold">+ Add Bin</button></div>' +
-              '<div class="space-y-2">' + (binsHtml || '<p class="text-[#617067]">Add at least one bin.</p>') + '</div>' +
+            '<label class="inline-flex items-center gap-2 font-semibold"><input id="st-f-active" type="checkbox"' + (f.is_active ? ' checked' : '') + ' class="h-4 w-4 accent-[#14532D]" /> Station is Active</label>' +
+            '<div class="space-y-3 pt-3 border-t border-[#EFF3EE]">' +
+              '<div class="flex items-center justify-between gap-2"><span class="font-bold text-sm text-[#14231B] font-jakarta">Floors → Disposal Areas → Bins</span><button type="button" id="st-add-floor" class="rounded-full bg-[#14532D] text-white px-3 py-1.5 text-[11px] font-semibold">+ Add Floor</button></div>' +
+              '<div class="space-y-3">' + (floorsHtml || '<p class="text-[#617067]">Add at least one floor, disposal area, and bin.</p>') + '</div>' +
             '</div>' +
           '</div>' +
-          '<div class="px-6 py-4 bg-white border-t border-[#E5E7EB] flex justify-end gap-2"><button type="button" id="st-modal-cancel" class="h-9 px-4 rounded-full border border-[#DCE5DC] text-xs font-semibold">Cancel</button><button type="submit" class="h-9 px-5 rounded-full bg-[#14532D] text-white text-xs font-semibold">Save Station</button></div>' +
+          '<div class="shrink-0 px-5 sm:px-6 py-4 bg-white border-t border-[#E5E7EB] flex justify-end gap-2">' +
+            '<button type="button" id="st-modal-cancel" class="h-10 px-4 rounded-full border border-[#DCE5DC] text-xs font-semibold">Cancel</button>' +
+            '<button type="submit" id="st-modal-submit" class="h-10 px-5 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold">' + (state.stationModalMode === 'create' ? 'Create Station' : 'Save Changes') + '</button>' +
+          '</div>' +
         '</form>' +
       '</div>';
     modal.classList.remove('hidden');
 
-    var closeFn = function() { state.stationModalMode = null; state.stationForm = null; renderStationModal(); };
-    document.getElementById('st-modal-close').onclick = closeFn;
-    document.getElementById('st-modal-cancel').onclick = closeFn;
-
-    function syncFormDraft() {
-      if (!state.stationForm) return;
-      var codeEl = document.getElementById('st-f-code');
-      var nameEl = document.getElementById('st-f-name');
-      var locEl = document.getElementById('st-f-loc');
-      var zoneEl = document.getElementById('st-f-zone');
-      var latEl = document.getElementById('st-f-lat');
-      var lngEl = document.getElementById('st-f-lng');
-      var descEl = document.getElementById('st-f-desc');
-      var actEl = document.getElementById('st-f-active');
-      if (codeEl && state.stationModalMode === 'create') state.stationForm.station_code = codeEl.value;
-      if (nameEl) state.stationForm.station_name = nameEl.value;
-      if (locEl) state.stationForm.location_name = locEl.value;
-      if (zoneEl) state.stationForm.campus_zone = zoneEl.value;
-      if (latEl) state.stationForm.latitude = latEl.value;
-      if (lngEl) state.stationForm.longitude = lngEl.value;
-      if (descEl) state.stationForm.description = descEl.value;
-      if (actEl) state.stationForm.is_active = actEl.checked;
-    }
-
-    document.getElementById('st-add-bin').onclick = function() {
-      syncFormDraft();
-      var defCat = (state.wasteCategories[0] && state.wasteCategories[0].category_id) || '';
-      state.stationForm.bins.push({ bin_id: null, category_id: defCat, capacity_liters: 60, is_active: true });
+    var closeFn = function() {
+      state.stationModalMode = null;
+      state.stationForm = null;
+      state.stationModalError = null;
+      state.stationPhotoError = null;
       renderStationModal();
     };
-    modal.querySelectorAll('[data-del-bin]').forEach(function(btn) {
-      btn.onclick = function() {
-        syncFormDraft();
-        var i = parseInt(btn.getAttribute('data-del-bin'), 10);
-        state.stationForm.bins.splice(i, 1);
-        renderStationModal();
-      };
-    });
-    modal.querySelectorAll('[data-bin-cat]').forEach(function(sel) {
-      sel.onchange = function() {
-        var i = parseInt(sel.getAttribute('data-bin-cat'), 10);
-        state.stationForm.bins[i].category_id = sel.value;
-      };
-    });
-    modal.querySelectorAll('[data-bin-cap]').forEach(function(inp) {
-      inp.onchange = function() {
-        var i = parseInt(inp.getAttribute('data-bin-cap'), 10);
-        state.stationForm.bins[i].capacity_liters = parseFloat(inp.value) || 60;
-      };
-    });
+    document.getElementById('st-modal-close').onclick = closeFn;
+    document.getElementById('st-modal-cancel').onclick = closeFn;
+    document.getElementById('st-modal-backdrop').onclick = function(e) {
+      if (e.target && e.target.id === 'st-modal-backdrop') closeFn();
+    };
+
+    var rmPhoto = document.getElementById('st-f-remove-photo');
+    if (rmPhoto) rmPhoto.onclick = function() {
+      syncStationFormDraft();
+      state.stationForm.image_url = null;
+      renderStationModal();
+    };
 
     var photoInp = document.getElementById('st-f-photo');
     if (photoInp) {
       photoInp.onchange = async function() {
-        syncFormDraft();
+        syncStationFormDraft();
         var file = photoInp.files && photoInp.files[0];
         if (!file) return;
+        state.stationPhotoError = null;
+        state.stationUploadingPhoto = true;
+        renderStationModal();
         try {
           var codeVal = (state.stationForm.station_code || state.editingCode || 'station').trim();
           var res = await apiFetch('/api/admin/stations/photo?station_code=' + encodeURIComponent(codeVal), {
@@ -837,41 +1487,200 @@ _DASHBOARD_JS = r"""
           if (!res.ok) throw new Error(body.detail || 'Photo upload failed');
           state.stationForm.image_url = body.public_url;
           showToast('Uploaded station photo cleanly.');
-          renderStationModal();
         } catch (err) {
-          showToast(err.message || 'Photo upload failed.', true);
+          state.stationPhotoError = err.message || 'Photo upload failed.';
+        } finally {
+          state.stationUploadingPhoto = false;
+          renderStationModal();
         }
       };
     }
 
+    document.getElementById('st-add-floor').onclick = function() {
+      syncStationFormDraft();
+      var n = (state.stationForm.floors || []).length + 1;
+      state.stationForm.floors.push({
+        clientKey: nextKey('floor'),
+        floor_id: null,
+        floor_name: n + 'F',
+        floor_order: String(n),
+        is_active: true,
+        disposal_areas: []
+      });
+      renderStationModal();
+    };
+
+    modal.querySelectorAll('[data-toggle-floor]').forEach(function(btn) {
+      btn.onclick = function() {
+        syncStationFormDraft();
+        var k = btn.getAttribute('data-toggle-floor');
+        state.collapsedFloors[k] = !state.collapsedFloors[k];
+        renderStationModal();
+      };
+    });
+    modal.querySelectorAll('[data-floor-name]').forEach(function(inp) {
+      inp.oninput = function() { state.stationForm.floors[parseInt(inp.getAttribute('data-floor-name'), 10)].floor_name = inp.value; };
+    });
+    modal.querySelectorAll('[data-floor-order]').forEach(function(inp) {
+      inp.oninput = function() { state.stationForm.floors[parseInt(inp.getAttribute('data-floor-order'), 10)].floor_order = inp.value; };
+    });
+    modal.querySelectorAll('[data-floor-act]').forEach(function(cb) {
+      cb.onchange = function() { state.stationForm.floors[parseInt(cb.getAttribute('data-floor-act'), 10)].is_active = cb.checked; };
+    });
+    modal.querySelectorAll('[data-del-floor]').forEach(function(btn) {
+      btn.onclick = function() {
+        syncStationFormDraft();
+        state.stationForm.floors.splice(parseInt(btn.getAttribute('data-del-floor'), 10), 1);
+        renderStationModal();
+      };
+    });
+    modal.querySelectorAll('[data-add-area]').forEach(function(btn) {
+      btn.onclick = function() {
+        syncStationFormDraft();
+        var fi = parseInt(btn.getAttribute('data-add-area'), 10);
+        state.stationForm.floors[fi].disposal_areas.push({
+          clientKey: nextKey('area'),
+          area_id: null,
+          area_name: '',
+          description: '',
+          is_active: true,
+          bins: []
+        });
+        renderStationModal();
+      };
+    });
+    modal.querySelectorAll('[data-area-name]').forEach(function(inp) {
+      inp.oninput = function() {
+        var p = inp.getAttribute('data-area-name').split('|');
+        state.stationForm.floors[+p[0]].disposal_areas[+p[1]].area_name = inp.value;
+      };
+    });
+    modal.querySelectorAll('[data-area-desc]').forEach(function(inp) {
+      inp.oninput = function() {
+        var p = inp.getAttribute('data-area-desc').split('|');
+        state.stationForm.floors[+p[0]].disposal_areas[+p[1]].description = inp.value;
+      };
+    });
+    modal.querySelectorAll('[data-area-act]').forEach(function(cb) {
+      cb.onchange = function() {
+        var p = cb.getAttribute('data-area-act').split('|');
+        state.stationForm.floors[+p[0]].disposal_areas[+p[1]].is_active = cb.checked;
+      };
+    });
+    modal.querySelectorAll('[data-del-area]').forEach(function(btn) {
+      btn.onclick = function() {
+        syncStationFormDraft();
+        var p = btn.getAttribute('data-del-area').split('|');
+        state.stationForm.floors[+p[0]].disposal_areas.splice(+p[1], 1);
+        renderStationModal();
+      };
+    });
+    modal.querySelectorAll('[data-add-bin]').forEach(function(btn) {
+      btn.onclick = function() {
+        syncStationFormDraft();
+        var p = btn.getAttribute('data-add-bin').split('|');
+        var defCat = (state.wasteCategories[0] && state.wasteCategories[0].category_id) || '';
+        state.stationForm.floors[+p[0]].disposal_areas[+p[1]].bins.push({
+          clientKey: nextKey('bin'),
+          bin_id: null,
+          category_id: defCat,
+          capacity_liters: '60',
+          is_active: true
+        });
+        renderStationModal();
+      };
+    });
+    modal.querySelectorAll('[data-bin-cat]').forEach(function(sel) {
+      sel.onchange = function() {
+        var p = sel.getAttribute('data-bin-cat').split('|');
+        state.stationForm.floors[+p[0]].disposal_areas[+p[1]].bins[+p[2]].category_id = sel.value;
+      };
+    });
+    modal.querySelectorAll('[data-bin-cap]').forEach(function(inp) {
+      inp.oninput = function() {
+        var p = inp.getAttribute('data-bin-cap').split('|');
+        state.stationForm.floors[+p[0]].disposal_areas[+p[1]].bins[+p[2]].capacity_liters = inp.value;
+      };
+    });
+    modal.querySelectorAll('[data-bin-act]').forEach(function(cb) {
+      cb.onchange = function() {
+        var p = cb.getAttribute('data-bin-act').split('|');
+        state.stationForm.floors[+p[0]].disposal_areas[+p[1]].bins[+p[2]].is_active = cb.checked;
+      };
+    });
+    modal.querySelectorAll('[data-del-bin]').forEach(function(btn) {
+      btn.onclick = function() {
+        syncStationFormDraft();
+        var p = btn.getAttribute('data-del-bin').split('|');
+        state.stationForm.floors[+p[0]].disposal_areas[+p[1]].bins.splice(+p[2], 1);
+        renderStationModal();
+      };
+    });
+    modal.querySelectorAll('[data-move-bin]').forEach(function(sel) {
+      sel.onchange = function() {
+        syncStationFormDraft();
+        var p = sel.getAttribute('data-move-bin').split('|');
+        var targetKey = sel.value;
+        var moved = state.stationForm.floors[+p[0]].disposal_areas[+p[1]].bins.splice(+p[2], 1)[0];
+        if (!moved) return;
+        state.stationForm.floors.forEach(function(fl) {
+          fl.disposal_areas.forEach(function(ar) {
+            if (ar.clientKey === targetKey) ar.bins.push(moved);
+          });
+        });
+        renderStationModal();
+      };
+    });
+
     document.getElementById('st-modal-form').onsubmit = async function(e) {
       e.preventDefault();
-      var code = document.getElementById('st-f-code').value.trim();
-      var name = document.getElementById('st-f-name').value.trim();
-      var loc = document.getElementById('st-f-loc').value.trim();
-      var zone = document.getElementById('st-f-zone').value;
-      var latRaw = document.getElementById('st-f-lat').value.trim();
-      var lngRaw = document.getElementById('st-f-lng').value.trim();
-      var desc = document.getElementById('st-f-desc').value.trim() || null;
-      var active = document.getElementById('st-f-active').checked;
-      var lat = latRaw ? parseFloat(latRaw) : null;
-      var lng = lngRaw ? parseFloat(lngRaw) : null;
-      var binsPayload = (state.stationForm.bins || []).map(function(b) {
-        return { bin_id: b.bin_id || null, category_id: b.category_id, capacity_liters: Number(b.capacity_liters) || 60, is_active: true };
+      syncStationFormDraft();
+      var sf = state.stationForm;
+      var lat = sf.latitude.trim() ? parseFloat(sf.latitude.trim()) : null;
+      var lng = sf.longitude.trim() ? parseFloat(sf.longitude.trim()) : null;
+      var floorsPayload = (sf.floors || []).map(function(fl, idx) {
+        var fObj = {
+          floor_name: (fl.floor_name || '').trim() || ((idx + 1) + 'F'),
+          floor_order: parseInt(fl.floor_order, 10) || (idx + 1),
+          is_active: Boolean(fl.is_active),
+          disposal_areas: (fl.disposal_areas || []).map(function(ar) {
+            var aObj = {
+              area_name: (ar.area_name || '').trim() || 'Main Area',
+              description: (ar.description || '').trim() || null,
+              is_active: Boolean(ar.is_active),
+              bins: (ar.bins || []).map(function(bn) {
+                var bObj = {
+                  category_id: bn.category_id,
+                  capacity_liters: Number(bn.capacity_liters) || 60,
+                  is_active: Boolean(bn.is_active)
+                };
+                if (bn.bin_id) bObj.bin_id = bn.bin_id;
+                return bObj;
+              })
+            };
+            if (ar.area_id) aObj.area_id = ar.area_id;
+            return aObj;
+          })
+        };
+        if (fl.floor_id) fObj.floor_id = fl.floor_id;
+        return fObj;
       });
+
       var payload = {
-        station_name: name,
-        location_name: loc,
-        campus_zone: zone,
-        description: desc,
-        image_url: state.stationForm.image_url || null,
+        station_name: sf.station_name.trim(),
+        location_name: sf.location_name.trim(),
+        campus_zone: sf.campus_zone,
+        description: sf.description.trim() || null,
+        image_url: sf.image_url || null,
         latitude: isFinite(lat) ? lat : null,
         longitude: isFinite(lng) ? lng : null,
-        is_active: active,
-        bins: binsPayload
+        is_active: Boolean(sf.is_active),
+        floors: floorsPayload
       };
-      if (state.stationModalMode === 'create') payload.station_code = code;
+      if (state.stationModalMode === 'create') payload.station_code = sf.station_code.trim();
 
+      var subBtn = document.getElementById('st-modal-submit');
+      if (subBtn) { subBtn.disabled = true; subBtn.textContent = 'Saving…'; }
       try {
         var url = state.stationModalMode === 'create'
           ? '/api/admin/stations'
@@ -883,96 +1692,177 @@ _DASHBOARD_JS = r"""
         });
         var body = await res.json().catch(function() { return {}; });
         if (!res.ok) throw new Error(body.detail || ('Failed to save station (' + res.status + ')'));
-        showToast(state.stationModalMode === 'create' ? 'Created station ' + code : 'Updated station ' + state.editingCode);
+        showToast(state.stationModalMode === 'create' ? 'Created station ' + payload.station_code : 'Updated station ' + state.editingCode);
         closeFn();
-        await loadAdminStations();
-        await fetchCoreData();
+        await Promise.all([loadAdminStations(), fetchCoreData()]);
       } catch (err) {
-        showToast(err.message || 'Could not save station.', true);
+        state.stationModalError = err.message || 'Could not save station.';
+        renderStationModal();
       }
     };
   }
 
-  function renderDiagnostics() {
-    var sh = state.sensorHealth;
-    var fleet = (sh && sh.fleet) || null;
-    var alerts = (sh && sh.alerts) || [];
+  function renderProvisionModal() {
+    var modal = document.getElementById('station-provision-modal');
+    if (!modal) return;
+    var st = state.provisionModalStation;
+    if (!st) {
+      modal.classList.add('hidden');
+      modal.innerHTML = '';
+      return;
+    }
+    var stationUrl = window.location.origin + '/stations/' + encodeURIComponent(st.station_id);
+    modal.innerHTML =
+      '<div id="prov-backdrop" class="fixed inset-0 z-[1100] flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">' +
+        '<form id="prov-form" class="w-full max-w-md rounded-2xl bg-white border border-[#DCE5DC] shadow-2xl overflow-hidden">' +
+          '<div class="px-5 py-4 bg-[#F7F8F4] border-b border-[#E5E7EB] flex items-center justify-between">' +
+            '<h3 class="font-jakarta text-sm font-bold text-[#14231B] inline-flex items-center gap-2"><span class="text-[#14532D]">' + (ICONS.qr_code || '') + '</span><span>Station GPS Provisioning</span></h3>' +
+            '<button type="button" id="prov-close" class="text-xs text-[#65736A]">✕</button>' +
+          '</div>' +
+          '<div class="p-5 space-y-3.5 text-xs">' +
+            '<div class="p-3 rounded-xl bg-[#F8FAF8] border border-[#E5EAE4] space-y-1">' +
+              '<div class="flex justify-between"><span class="text-[#65736A]">Station Code:</span><span class="font-mono font-bold text-[#14231B]">' + esc(st.station_id) + '</span></div>' +
+              '<div class="text-[11px] text-[#617067] break-all">QR Public Link: <a href="' + esc(stationUrl) + '" target="_blank" rel="noopener noreferrer" class="text-[#14532D] underline">' + esc(stationUrl) + '</a></div>' +
+            '</div>' +
+            (state.provisionError ? '<div class="p-3 rounded-xl bg-[#FFF0EE] border border-[#FADAD7] text-[#C84F49]">' + esc(state.provisionError) + '</div>' : '') +
+            '<div><label class="block font-semibold mb-1">Station Name</label><input id="prov-name" required value="' + esc(state.provisionName) + '" class="w-full h-9 px-3 rounded-xl border border-[#DCE5DC]" /></div>' +
+            '<div class="grid grid-cols-2 gap-3">' +
+              '<div><label class="block font-semibold mb-1">Latitude</label><input id="prov-lat" required value="' + esc(state.provisionLat) + '" placeholder="24.7956" class="w-full h-9 px-3 rounded-xl border border-[#DCE5DC] font-mono" /></div>' +
+              '<div><label class="block font-semibold mb-1">Longitude</label><input id="prov-lng" required value="' + esc(state.provisionLng) + '" placeholder="120.9923" class="w-full h-9 px-3 rounded-xl border border-[#DCE5DC] font-mono" /></div>' +
+            '</div>' +
+            '<button type="button" id="prov-gps-btn" class="inline-flex items-center gap-1.5 text-xs font-semibold text-[#14532D] hover:underline">' + (ICONS.map_pin || '') + '<span>Capture Current Browser GPS</span></button>' +
+          '</div>' +
+          '<div class="px-5 py-4 bg-white border-t border-[#E5EAE4] flex justify-end gap-2">' +
+            '<button type="button" id="prov-cancel" class="h-9 px-4 rounded-full border border-[#DCE5DC] text-xs font-semibold">Cancel</button>' +
+            '<button type="submit" id="prov-save" ' + (state.provisionBusy ? 'disabled' : '') + ' class="h-9 px-4 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold">' + (state.provisionBusy ? 'Saving…' : 'Save GPS Coordinates') + '</button>' +
+          '</div>' +
+        '</form>' +
+      '</div>';
+    modal.classList.remove('hidden');
 
-    var simBins = [];
-    (state.adminStations || []).forEach(function(st) {
-      (st.bins || []).forEach(function(b) {
-        if (b && b.bin_id && b.is_active !== false) {
-          simBins.push({
-            bin_id: b.bin_id,
-            label: st.station_code + ' — ' + (b.category_name || b.category_slug || 'Bin') + ' (' + String(b.bin_id).slice(0, 8) + ')'
-          });
-        }
-      });
-    });
-    if (!state.simBinId && simBins.length > 0) state.simBinId = simBins[0].bin_id;
+    var closeProv = function() { state.provisionModalStation = null; state.provisionError = null; renderProvisionModal(); };
+    document.getElementById('prov-close').onclick = closeProv;
+    document.getElementById('prov-cancel').onclick = closeProv;
+    document.getElementById('prov-backdrop').onclick = function(e) { if (e.target && e.target.id === 'prov-backdrop') closeProv(); };
 
-    var kpiRow = fleet
-      ? '<section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">' +
-          '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-1.5"><span class="text-xs font-semibold text-[#5E6D64]">Fleet Sensor Health</span><div class="font-jakarta text-2xl font-extrabold text-[#14231B] tabular-nums">' + Number(fleet.health_score_pct || 0).toFixed(1) + '%</div><span class="text-[11px] text-[#617067]">' + (fleet.active_tof_bins || 0) + ' / ' + (fleet.total_configured_bins || 0) + ' active ToF sensors</span></div>' +
-          '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-1.5"><span class="text-xs font-semibold text-[#5E6D64]">Online Stations</span><div class="font-jakarta text-2xl font-extrabold text-[#14231B] tabular-nums">' + (fleet.online_stations || 0) + ' / ' + (fleet.total_stations || 0) + '</div><span class="text-[11px] text-[#617067]">' + (fleet.stale_stations || 0) + ' stale · ' + (fleet.offline_stations || 0) + ' offline</span></div>' +
-          '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-1.5"><span class="text-xs font-semibold text-[#5E6D64]">Hardware Error Bins</span><div class="font-jakarta text-2xl font-extrabold tabular-nums ' + ((fleet.error_bins || 0) > 0 ? 'text-[#B93832]' : 'text-[#14231B]') + '">' + (fleet.error_bins || 0) + '</div><span class="text-[11px] text-[#617067]">Reported SENSOR_ERROR status</span></div>' +
-          '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-1.5"><span class="text-xs font-semibold text-[#5E6D64]">Active Diagnostic Alerts</span><div class="font-jakarta text-2xl font-extrabold tabular-nums ' + (alerts.length > 0 ? 'text-[#9A6310]' : 'text-[#14532D]') + '">' + alerts.length + '</div><span class="text-[11px] text-[#617067]">Automated fleet checks</span></div>' +
-        '</section>'
-      : '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-8 text-center text-xs text-[#617067]">Loading fleet sensor diagnostics...</div>';
+    var gpsBtn = document.getElementById('prov-gps-btn');
+    if (gpsBtn) gpsBtn.onclick = function() {
+      if (!navigator.geolocation) { state.provisionError = 'Geolocation not supported.'; renderProvisionModal(); return; }
+      navigator.geolocation.getCurrentPosition(
+        function(pos) {
+          state.provisionLat = pos.coords.latitude.toFixed(6);
+          state.provisionLng = pos.coords.longitude.toFixed(6);
+          state.provisionError = null;
+          renderProvisionModal();
+        },
+        function() { state.provisionError = 'Could not capture device GPS.'; renderProvisionModal(); }
+      );
+    };
 
-    var alertsHtml = alerts.length === 0
-      ? '<div class="rounded-xl bg-[#F3F8F4] border border-[#D8E8DD] p-4 text-xs text-[#14532D]">No active hardware diagnostic alerts. All reporting ToF sensors are nominal.</div>'
-      : '<div class="space-y-2.5">' + alerts.map(function(al) {
-          var sev = String(al.severity || 'warning').toLowerCase();
-          var cls = sev === 'critical'
-            ? 'border-[#FADAD7] bg-[#FFF8F7] text-[#B93832]'
-            : 'border-[#FDE8BF] bg-[#FFFDF6] text-[#9A6310]';
-          return '<div class="rounded-xl border p-3.5 flex flex-wrap items-center justify-between gap-2 ' + cls + '">' +
-            '<div class="space-y-0.5"><div class="text-xs font-bold">' + esc(al.station_id || '') + ' — ' + esc(al.station_name || al.title || 'Sensor Alert') + '</div><div class="text-[11px] opacity-90">' + esc(al.message || al.detail || '') + '</div></div>' +
-            '<span class="rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase bg-white/80 border border-current/20">' + esc(sev) + '</span>' +
-          '</div>';
-        }).join('') + '</div>';
-
-    var simOpts = simBins.map(function(b) {
-      return '<option value="' + esc(b.bin_id) + '"' + (b.bin_id === state.simBinId ? ' selected' : '') + '>' + esc(b.label) + '</option>';
-    }).join('');
-
-    var simPanel =
-      '<section class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-4">' +
-        '<div><h3 class="font-jakarta text-sm sm:text-base font-bold text-[#14231B]">ADMIN ToF Telemetry Simulator</h3><p class="text-xs text-[#617067] m-0">Inject simulated fill readings into bins without active physical sensors (never overwrites HARDWARE telemetry).</p></div>' +
-        (simBins.length === 0
-          ? '<p class="text-xs text-[#617067]">No active bins available to simulate yet.</p>'
-          : '<form id="diag-sim-form" class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end text-xs">' +
-              '<div class="md:col-span-5"><label class="block font-semibold text-[#14231B] mb-1">Target Bin</label><select id="diag-sim-bin" class="w-full h-9 px-3 rounded-xl border border-[#DCE5DC] bg-white">' + simOpts + '</select></div>' +
-              '<div class="md:col-span-3"><label class="block font-semibold text-[#14231B] mb-1">Operational Status</label><select id="diag-sim-status" class="w-full h-9 px-3 rounded-xl border border-[#DCE5DC] bg-white"><option value="NORMAL"' + (state.simStatus !== 'SENSOR_ERROR' ? ' selected' : '') + '>NORMAL</option><option value="SENSOR_ERROR"' + (state.simStatus === 'SENSOR_ERROR' ? ' selected' : '') + '>SENSOR_ERROR</option></select></div>' +
-              '<div class="md:col-span-2"><label class="block font-semibold text-[#14231B] mb-1">Fill % (0–100)</label><input id="diag-sim-fill" type="number" min="0" max="100" step="1" value="' + esc(state.simFillPct) + '" class="w-full h-9 px-3 rounded-xl border border-[#DCE5DC] bg-white" /></div>' +
-              '<div class="md:col-span-2"><button type="submit" id="diag-sim-submit" class="w-full h-9 px-4 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold">Apply</button></div>' +
-            '</form>') +
-      '</section>';
-
-    return (
-      '<div class="space-y-5">' +
-        '<section class="bg-white rounded-2xl border border-[#E5EAE4] px-5 py-4 flex flex-wrap items-center justify-between gap-3">' +
-          '<div><h2 class="font-jakarta text-base sm:text-lg font-extrabold text-[#14231B]">Hardware &amp; ToF Sensor Diagnostics</h2><p class="text-xs text-[#617067] m-0">Real-time ESP32-S3 heartbeat monitoring, sensor health scoring, and safe non-hardware bin simulation.</p></div>' +
-          '<button type="button" id="diag-refresh-btn" class="h-9 px-3.5 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F3F7F4] text-xs font-semibold text-[#14532D]">Refresh Diagnostics</button>' +
-        '</section>' +
-        kpiRow +
-        '<section class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-3"><h3 class="font-jakarta text-sm sm:text-base font-bold text-[#14231B]">Fleet Diagnostic Alerts</h3>' + alertsHtml + '</section>' +
-        simPanel +
-      '</div>'
-    );
+    document.getElementById('prov-form').onsubmit = async function(e) {
+      e.preventDefault();
+      var nameVal = document.getElementById('prov-name').value.trim();
+      var latVal = parseFloat(document.getElementById('prov-lat').value.trim());
+      var lngVal = parseFloat(document.getElementById('prov-lng').value.trim());
+      if (!isFinite(latVal) || !isFinite(lngVal)) {
+        state.provisionError = 'Valid numeric latitude and longitude are required.';
+        renderProvisionModal();
+        return;
+      }
+      state.provisionBusy = true;
+      state.provisionError = null;
+      renderProvisionModal();
+      try {
+        var res = await apiFetch('/api/bins/provision', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ station_id: st.station_id, name: nameVal, latitude: latVal, longitude: lngVal })
+        });
+        var body = await res.json().catch(function() { return {}; });
+        if (!res.ok) throw new Error(body.detail || ('Failed to save GPS (HTTP ' + res.status + ')'));
+        showToast('Updated GPS coordinates for ' + st.station_id + '.');
+        state.provisionBusy = false;
+        closeProv();
+        await Promise.all([fetchCoreData(), loadAdminStations()]);
+      } catch (err) {
+        state.provisionBusy = false;
+        state.provisionError = err.message || 'Failed to save coordinates.';
+        renderProvisionModal();
+      }
+    };
   }
 
+  function renderPriorityModal() {
+    var modal = document.getElementById('priority-empty-modal');
+    if (!modal) return;
+    var item = state.priorityModalItem;
+    if (!item) {
+      modal.classList.add('hidden');
+      modal.innerHTML = '';
+      return;
+    }
+    modal.innerHTML =
+      '<div id="pq-backdrop" class="fixed inset-0 z-[1100] flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">' +
+        '<div class="w-full max-w-md rounded-2xl bg-white border border-[#E5EAE4] shadow-2xl overflow-hidden">' +
+          '<div class="px-5 py-4 border-b border-[#E5EAE4] flex items-center justify-between">' +
+            '<h3 class="font-jakarta text-sm font-bold text-[#14231B] inline-flex items-center gap-2"><span class="text-[#C84F49]">' + (ICONS.trash || '') + '</span><span>Confirm Bin Emptying</span></h3>' +
+            '<button type="button" id="pq-close" class="text-xs text-[#65736A]">✕</button>' +
+          '</div>' +
+          '<div class="p-5 space-y-4 text-xs">' +
+            '<div class="p-3.5 rounded-xl bg-[#F8F9F6] border border-[#E5EAE4] space-y-1.5">' +
+              '<div class="flex justify-between"><span class="text-[#65736A]">Target Station:</span><span class="font-bold text-[#14231B]">' + esc(item.station_name) + '</span></div>' +
+              '<div class="flex justify-between"><span class="text-[#65736A]">Compartment:</span><span class="font-bold capitalize">' + esc(item.category) + '</span></div>' +
+              '<div class="flex justify-between"><span class="text-[#65736A]">Fill Before Emptying:</span><span class="font-mono font-bold text-[#C84F49]">' + esc(item.fill) + '%</span></div>' +
+            '</div>' +
+            (state.priorityModalError ? '<div class="p-3 rounded-xl bg-[#FFF0EE] border border-[#FADAD7] text-[#C84F49]">' + esc(state.priorityModalError) + '</div>' : '') +
+            '<div><label class="block font-semibold text-[#202A25] mb-1">Maintenance Notes (Optional)</label>' +
+              '<textarea id="pq-notes" rows="2" placeholder="e.g., Replaced liner, cleaned ToF sensor lens" class="w-full px-3 py-2 rounded-xl border border-[#DCE5DC] text-xs">' + esc(state.priorityModalNotes) + '</textarea></div>' +
+          '</div>' +
+          '<div class="px-5 py-4 bg-white border-t border-[#E5EAE4] flex justify-end gap-2">' +
+            '<button type="button" id="pq-cancel" class="h-9 px-4 rounded-full border border-[#DCE5DC] text-xs font-semibold">Close</button>' +
+            '<button type="button" id="pq-confirm" ' + (state.priorityModalBusy ? 'disabled' : '') + ' class="h-9 px-4 rounded-full bg-[#C84F49] hover:bg-[#A63D38] text-white text-xs font-semibold">' + (state.priorityModalBusy ? 'Emptying...' : 'Confirm Emptying Bins') + '</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    modal.classList.remove('hidden');
+
+    var closePq = function() { state.priorityModalItem = null; state.priorityModalNotes = ''; state.priorityModalError = null; renderPriorityModal(); };
+    document.getElementById('pq-close').onclick = closePq;
+    document.getElementById('pq-cancel').onclick = closePq;
+    document.getElementById('pq-backdrop').onclick = function(e) { if (e.target && e.target.id === 'pq-backdrop' && !state.priorityModalBusy) closePq(); };
+    var notesEl = document.getElementById('pq-notes');
+    if (notesEl) notesEl.oninput = function() { state.priorityModalNotes = notesEl.value; };
+    document.getElementById('pq-confirm').onclick = async function() {
+      if (state.priorityModalBusy) return;
+      state.priorityModalBusy = true;
+      state.priorityModalError = null;
+      renderPriorityModal();
+      try {
+        await executeEmptyBin(item.station_id, item.category, state.priorityModalNotes);
+        showToast('Emptied ' + item.category + ' compartment at ' + item.station_name + '.');
+        state.priorityModalBusy = false;
+        closePq();
+        await fetchCoreData();
+      } catch (err) {
+        state.priorityModalBusy = false;
+        state.priorityModalError = err.message || 'Failed to empty bin.';
+        renderPriorityModal();
+      }
+    };
+  }
+
+  /* =====================================================================
+   * MAIN RENDER & EVENT BINDING
+   * ===================================================================== */
   function renderMainView() {
     syncHeaderControls();
     var root = document.getElementById('dash-content-root');
     if (!root) return;
     if (state.tab === 'overview') root.innerHTML = renderOverview();
     else if (state.tab === 'priority') root.innerHTML = renderPriorityQueue();
-    else if (state.tab === 'analytics' && isAdmin) root.innerHTML = renderAnalytics();
-    else if (state.tab === 'staff-areas' && isAdmin) root.innerHTML = renderStaffAreas();
     else if (state.tab === 'stations' && isAdmin) root.innerHTML = renderStationManagement();
-    else if (state.tab === 'diagnostics' && isAdmin) root.innerHTML = renderDiagnostics();
+    else if (state.tab === 'staff-areas' && isAdmin) root.innerHTML = renderStaffAreas();
+    else if (state.tab === 'analytics' && isAdmin) root.innerHTML = renderAnalytics();
     else if (state.tab === 'disposal-history' && isAdmin) root.innerHTML = renderDisposalHistory();
     bindViewEvents();
   }
@@ -984,12 +1874,22 @@ _DASHBOARD_JS = r"""
     root.querySelectorAll('[data-focus-station]').forEach(function(btn) {
       btn.onclick = function() {
         state.focusedStationId = btn.getAttribute('data-focus-station');
+        state.inspectorSuccess = null;
+        state.inspectorError = null;
+        renderMainView();
+      };
+    });
+
+    root.querySelectorAll('[data-ov-pick-comp]').forEach(function(btn) {
+      btn.onclick = function() {
+        var cat = btn.getAttribute('data-ov-pick-comp');
+        state.emptyTarget = state.emptyTarget === cat ? 'all' : cat;
         renderMainView();
       };
     });
 
     var tgtSel = document.getElementById('ov-empty-target');
-    if (tgtSel) tgtSel.onchange = function() { state.emptyTarget = tgtSel.value; };
+    if (tgtSel) tgtSel.onchange = function() { state.emptyTarget = tgtSel.value; renderMainView(); };
     var notesIn = document.getElementById('ov-empty-notes');
     if (notesIn) notesIn.oninput = function() { state.emptyNotes = notesIn.value; };
     var empBtn = document.getElementById('ov-empty-submit');
@@ -1029,18 +1929,146 @@ _DASHBOARD_JS = r"""
       };
     });
 
-    // Analytics events
-    root.querySelectorAll('[data-beh-range]').forEach(function(btn) {
+    // Priority Queue modal trigger
+    root.querySelectorAll('[data-open-priority-modal]').forEach(function(btn) {
       btn.onclick = function() {
-        state.behaviorRange = btn.getAttribute('data-beh-range');
-        loadBehaviorAnalytics();
+        var p = btn.getAttribute('data-open-priority-modal').split('|');
+        state.priorityModalItem = { station_id: p[0], category: p[1], fill: p[2], station_name: p[3] || p[0] };
+        state.priorityModalNotes = '';
+        state.priorityModalError = null;
+        renderPriorityModal();
       };
     });
-    root.querySelectorAll('[data-beh-evfilter]').forEach(function(btn) {
+
+    // Campus Station Fleet filter pills & card selection
+    root.querySelectorAll('[data-fleet-filter]').forEach(function(btn) {
       btn.onclick = function() {
-        state.behaviorEventFilter = btn.getAttribute('data-beh-evfilter');
+        state.fleetFilter = btn.getAttribute('data-fleet-filter') || 'all';
         renderMainView();
       };
+    });
+    root.querySelectorAll('[data-fleet-select]').forEach(function(card) {
+      card.onclick = function(e) {
+        if (e.target && e.target.closest && e.target.closest('[data-open-qr]')) return;
+        state.focusedStationId = card.getAttribute('data-fleet-select');
+        state.inspectorSuccess = null;
+        state.inspectorError = null;
+        renderMainView();
+      };
+    });
+
+    // QR GPS Provisioning modal trigger (both Fleet cards & Station Inspector)
+    root.querySelectorAll('[data-open-qr]').forEach(function(btn) {
+      btn.onclick = function(e) {
+        e.stopPropagation();
+        var sid = btn.getAttribute('data-open-qr');
+        var st = state.stations.find(function(x) { return x.station_id === sid; });
+        if (!st) return;
+        state.provisionModalStation = st;
+        state.provisionName = st.name || '';
+        state.provisionLat = st.latitude != null ? String(st.latitude) : '';
+        state.provisionLng = st.longitude != null ? String(st.longitude) : '';
+        state.provisionError = null;
+        renderProvisionModal();
+      };
+    });
+
+    // Station Inspector emptying controls
+    var inspNotesEl = document.getElementById('insp-empty-notes');
+    if (inspNotesEl) inspNotesEl.oninput = function() { state.inspectorNotes = inspNotesEl.value; };
+    root.querySelectorAll('[data-insp-empty]').forEach(function(btn) {
+      btn.onclick = async function() {
+        var active = getActiveStation();
+        if (!active || state.inspectorEmptying) return;
+        var tgt = btn.getAttribute('data-insp-empty');
+        state.inspectorEmptying = tgt;
+        state.inspectorSuccess = null;
+        state.inspectorError = null;
+        renderMainView();
+        try {
+          await executeEmptyBin(active.station_id, tgt, state.inspectorNotes);
+          var lbl = tgt === 'all' ? 'all compartments' : (CAT_META[tgt].label + ' compartment');
+          state.inspectorSuccess = 'Emptied ' + lbl + ' at ' + active.name + '.';
+          state.inspectorNotes = '';
+          showToast(state.inspectorSuccess);
+          await fetchCoreData();
+        } catch (err) {
+          state.inspectorError = err.message || 'Failed to empty bin.';
+        } finally {
+          state.inspectorEmptying = null;
+          renderMainView();
+        }
+      };
+    });
+
+    // Station Registry actions
+    var stRef = document.getElementById('st-refresh-btn');
+    if (stRef) stRef.onclick = function() { loadAdminStations(); fetchCoreData(); };
+    var stNew = document.getElementById('st-new-btn');
+    if (stNew) stNew.onclick = function() {
+      state.stationModalMode = 'create';
+      state.editingCode = null;
+      state.stationForm = makeDefaultStationForm();
+      state.stationModalError = null;
+      state.stationPhotoError = null;
+      renderStationModal();
+    };
+    root.querySelectorAll('[data-edit-station]').forEach(function(btn) {
+      btn.onclick = function() {
+        var code = btn.getAttribute('data-edit-station');
+        var st = state.adminStations.find(function(x) { return x.station_code === code; });
+        if (!st) return;
+        state.stationModalMode = 'edit';
+        state.editingCode = code;
+        state.stationForm = adminStationToForm(st);
+        state.stationModalError = null;
+        state.stationPhotoError = null;
+        renderStationModal();
+      };
+    });
+
+    // ToF Simulator (inside Station Management)
+    var simBinSel = document.getElementById('diag-sim-bin');
+    if (simBinSel) simBinSel.onchange = function() { state.simBinId = simBinSel.value; };
+    var simStatusSel = document.getElementById('diag-sim-status');
+    if (simStatusSel) simStatusSel.onchange = function() { state.simStatus = simStatusSel.value; };
+    var simFillInp = document.getElementById('diag-sim-fill');
+    if (simFillInp) simFillInp.oninput = function() { state.simFillPct = simFillInp.value; };
+    var simForm = document.getElementById('diag-sim-form');
+    if (simForm) {
+      simForm.onsubmit = async function(e) {
+        e.preventDefault();
+        var binId = (document.getElementById('diag-sim-bin') && document.getElementById('diag-sim-bin').value) || state.simBinId;
+        var opStatus = (document.getElementById('diag-sim-status') && document.getElementById('diag-sim-status').value) || 'NORMAL';
+        var fillVal = parseFloat((document.getElementById('diag-sim-fill') && document.getElementById('diag-sim-fill').value) || '0');
+        var btn = document.getElementById('diag-sim-submit');
+        if (btn) { btn.disabled = true; btn.textContent = 'Applying...'; }
+        try {
+          var item = { bin_id: binId, operational_status: opStatus };
+          if (opStatus === 'NORMAL') item.fill_percentage = isFinite(fillVal) ? fillVal : 0;
+          var res = await apiFetch('/api/admin/telemetry/simulate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ readings: [item] })
+          });
+          var body = await res.json().catch(function() { return {}; });
+          if (!res.ok) throw new Error(body.detail || ('Simulation failed (' + res.status + ')'));
+          showToast('Applied simulated ToF telemetry reading cleanly.');
+          await fetchCoreData();
+        } catch (err) {
+          showToast(err.message || 'Telemetry simulation failed.', true);
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Simulate Fill'; }
+        }
+      };
+    }
+
+    // Analytics events
+    root.querySelectorAll('[data-beh-range]').forEach(function(btn) {
+      btn.onclick = function() { state.behaviorRange = btn.getAttribute('data-beh-range'); loadBehaviorAnalytics(); };
+    });
+    root.querySelectorAll('[data-beh-evfilter]').forEach(function(btn) {
+      btn.onclick = function() { state.behaviorEventFilter = btn.getAttribute('data-beh-evfilter'); renderMainView(); };
     });
     var csvBtn = document.getElementById('beh-export-csv');
     if (csvBtn) {
@@ -1111,113 +2139,11 @@ _DASHBOARD_JS = r"""
         jSave.textContent = 'Save Work Area';
       }
     };
-
-    // Station Management events
-    var stRef = document.getElementById('st-refresh-btn');
-    if (stRef) stRef.onclick = function() { loadAdminStations(); };
-    var stNew = document.getElementById('st-new-btn');
-    if (stNew) stNew.onclick = function() {
-      var defCat = (state.wasteCategories[0] && state.wasteCategories[0].category_id) || '';
-      state.stationModalMode = 'create';
-      state.editingCode = null;
-      state.stationForm = {
-        station_code: '',
-        station_name: '',
-        location_name: '',
-        campus_zone: 'ON_CAMPUS',
-        latitude: '',
-        longitude: '',
-        description: '',
-        image_url: null,
-        is_active: true,
-        bins: defCat ? [{ bin_id: null, category_id: defCat, capacity_liters: 60, is_active: true }] : []
-      };
-      renderStationModal();
-    };
-    root.querySelectorAll('[data-edit-station]').forEach(function(btn) {
-      btn.onclick = function() {
-        var code = btn.getAttribute('data-edit-station');
-        var st = state.adminStations.find(function(x) { return x.station_code === code; });
-        if (!st) return;
-        state.stationModalMode = 'edit';
-        state.editingCode = code;
-        state.stationForm = {
-          station_code: st.station_code,
-          station_name: st.station_name,
-          location_name: st.location_name || '',
-          campus_zone: st.campus_zone === 'OFF_CAMPUS' ? 'OFF_CAMPUS' : 'ON_CAMPUS',
-          latitude: st.latitude != null ? String(st.latitude) : '',
-          longitude: st.longitude != null ? String(st.longitude) : '',
-          description: st.description || '',
-          image_url: st.image_url || null,
-          is_active: Boolean(st.is_active),
-          bins: (st.bins || []).map(function(b) {
-            return { bin_id: b.bin_id, category_id: b.category_id, capacity_liters: b.capacity_liters || 60, is_active: b.is_active };
-          })
-        };
-        renderStationModal();
-      };
-    });
-
-    // Diagnostics & Simulator events
-    var diagRef = document.getElementById('diag-refresh-btn');
-    if (diagRef) diagRef.onclick = function() { loadDiagnostics(); };
-    var simBinSel = document.getElementById('diag-sim-bin');
-    if (simBinSel) simBinSel.onchange = function() { state.simBinId = simBinSel.value; };
-    var simStatusSel = document.getElementById('diag-sim-status');
-    if (simStatusSel) simStatusSel.onchange = function() { state.simStatus = simStatusSel.value; };
-    var simFillInp = document.getElementById('diag-sim-fill');
-    if (simFillInp) simFillInp.oninput = function() { state.simFillPct = simFillInp.value; };
-    var simForm = document.getElementById('diag-sim-form');
-    if (simForm) {
-      simForm.onsubmit = async function(e) {
-        e.preventDefault();
-        var binId = (document.getElementById('diag-sim-bin') && document.getElementById('diag-sim-bin').value) || state.simBinId;
-        var opStatus = (document.getElementById('diag-sim-status') && document.getElementById('diag-sim-status').value) || 'NORMAL';
-        var fillVal = parseFloat((document.getElementById('diag-sim-fill') && document.getElementById('diag-sim-fill').value) || '0');
-        var btn = document.getElementById('diag-sim-submit');
-        if (btn) { btn.disabled = true; btn.textContent = 'Applying...'; }
-        try {
-          var item = { bin_id: binId, operational_status: opStatus };
-          if (opStatus === 'NORMAL') item.fill_percentage = isFinite(fillVal) ? fillVal : 0;
-          var res = await apiFetch('/api/admin/telemetry/simulate', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ readings: [item] })
-          });
-          var body = await res.json().catch(function() { return {}; });
-          if (!res.ok) throw new Error(body.detail || ('Simulation failed (' + res.status + ')'));
-          showToast('Applied simulated ToF telemetry reading cleanly.');
-          await Promise.all([fetchCoreData(), loadDiagnostics()]);
-        } catch (err) {
-          showToast(err.message || 'Telemetry simulation failed.', true);
-        } finally {
-          if (btn) { btn.disabled = false; btn.textContent = 'Apply'; }
-        }
-      };
-    }
   }
 
-  async function loadDiagnostics() {
-    if (!isAdmin) return;
-    try {
-      var reqs = [apiFetch('/api/dashboard/sensor-health')];
-      if (!state.adminStations.length) reqs.push(apiFetch('/api/admin/stations'));
-      var results = await Promise.all(reqs);
-      var shBody = await results[0].json().catch(function() { return {}; });
-      if (!results[0].ok) throw new Error(shBody.detail || 'Failed to load sensor health');
-      state.sensorHealth = shBody;
-      if (results[1] && results[1].ok) {
-        var stBody = await results[1].json().catch(function() { return {}; });
-        state.adminStations = stBody.stations || [];
-      }
-      showAlert(null);
-      renderMainView();
-    } catch (err) {
-      showAlert(err.message || 'Could not load hardware diagnostics.');
-    }
-  }
-
+  /* =====================================================================
+   * DATA LOADERS & 5-SECOND AUTO-SYNC POLLING
+   * ===================================================================== */
   async function loadBehaviorAnalytics() {
     if (!isAdmin) return;
     try {
@@ -1267,6 +2193,7 @@ _DASHBOARD_JS = r"""
       var catBody = await catRes.json().catch(function() { return {}; });
       if (!stRes.ok) throw new Error(stBody.detail || 'Failed to load admin stations');
       state.adminStations = stBody.stations || [];
+      state.adminStationsLoaded = true;
       state.wasteCategories = catBody.categories || [];
       showAlert(null);
       renderMainView();
@@ -1275,9 +2202,11 @@ _DASHBOARD_JS = r"""
     }
   }
 
-  async function fetchCoreData() {
+  async function fetchCoreData(isManual) {
     if (state.fetching) return;
     state.fetching = true;
+    var spinIcon = document.getElementById('dash-refresh-icon');
+    if (isManual && spinIcon) spinIcon.classList.add('animate-spin');
     try {
       var reqs = [apiFetch('/api/dashboard/staff-stations')];
       if (isAdmin) {
@@ -1285,6 +2214,7 @@ _DASHBOARD_JS = r"""
         reqs.push(apiFetch('/api/dashboard/recent-events?limit=25'));
       }
       var results = await Promise.allSettled(reqs);
+      var failed = [];
       if (results[0].status === 'fulfilled' && results[0].value.ok) {
         var stData = await results[0].value.json();
         state.stations = sortStations(stData.stations || []);
@@ -1295,15 +2225,26 @@ _DASHBOARD_JS = r"""
         if (!state.focusedStationId || !state.stations.some(function(s) { return s.station_id === state.focusedStationId; })) {
           state.focusedStationId = state.stations[0] ? state.stations[0].station_id : null;
         }
+      } else {
+        failed.push('station telemetry');
       }
-      if (isAdmin && results[1] && results[1].status === 'fulfilled' && results[1].value.ok) {
-        state.analytics = await results[1].value.json();
+      if (isAdmin && results[1]) {
+        if (results[1].status === 'fulfilled' && results[1].value.ok) {
+          state.analytics = await results[1].value.json();
+        } else {
+          failed.push('analytics');
+        }
       }
-      if (isAdmin && results[2] && results[2].status === 'fulfilled' && results[2].value.ok) {
-        var evData = await results[2].value.json();
-        state.recentEvents = evData.events || [];
+      if (isAdmin && results[2]) {
+        if (results[2].status === 'fulfilled' && results[2].value.ok) {
+          var evData = await results[2].value.json();
+          state.recentEvents = evData.events || [];
+        } else {
+          failed.push('disposal logs');
+        }
       }
       state.lastUpdated = new Date();
+      showAlert(failed.length ? ('Partial update: Could not refresh ' + failed.join(', ') + '.') : null);
       renderMainView();
     } catch (err) {
       if (err && err.message !== 'Session expired') {
@@ -1311,10 +2252,10 @@ _DASHBOARD_JS = r"""
       }
     } finally {
       state.fetching = false;
+      if (spinIcon) spinIcon.classList.remove('animate-spin');
     }
   }
 
-  // Bind top header controls
   document.querySelectorAll('[data-dash-tab]').forEach(function(btn) {
     btn.addEventListener('click', function() {
       state.tab = btn.getAttribute('data-dash-tab') || 'overview';
@@ -1322,7 +2263,6 @@ _DASHBOARD_JS = r"""
       if (state.tab === 'analytics') loadBehaviorAnalytics();
       else if (state.tab === 'staff-areas') loadJanitors();
       else if (state.tab === 'stations') loadAdminStations();
-      else if (state.tab === 'diagnostics') loadDiagnostics();
     });
   });
 
@@ -1339,129 +2279,51 @@ _DASHBOARD_JS = r"""
   var refBtn = document.getElementById('dash-refresh-btn');
   if (refBtn) {
     refBtn.addEventListener('click', function() {
-      fetchCoreData();
+      fetchCoreData(true);
       if (state.tab === 'analytics') loadBehaviorAnalytics();
       else if (state.tab === 'staff-areas') loadJanitors();
       else if (state.tab === 'stations') loadAdminStations();
-      else if (state.tab === 'diagnostics') loadDiagnostics();
     });
   }
 
-  fetchCoreData();
+  document.addEventListener('visibilitychange', function() {
+    if (!document.hidden) fetchCoreData(false);
+  });
+
+  document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') {
+      if (state.stationModalMode) { state.stationModalMode = null; state.stationForm = null; renderStationModal(); }
+      if (state.provisionModalStation) { state.provisionModalStation = null; renderProvisionModal(); }
+      if (state.priorityModalItem && !state.priorityModalBusy) { state.priorityModalItem = null; renderPriorityModal(); }
+    }
+  });
+
+  fetchCoreData(false);
   setInterval(function() {
-    if (!document.hidden && (state.tab === 'overview' || state.tab === 'priority' || state.tab === 'disposal-history')) {
-      fetchCoreData();
+    if (!document.hidden && (state.tab === 'overview' || state.tab === 'priority' || state.tab === 'stations' || state.tab === 'disposal-history')) {
+      fetchCoreData(false);
     }
   }, 5000);
 })();
 """
 
 
-def render_dashboard_access_denied_page(
-    *,
-    reason: str,
-    current_user: Optional[Dict[str, Any]] = None,
-) -> str:
-    """Render the Access Denied screen for inactive or non-staff authenticated accounts."""
-    content = main_el(
-        div(
-            div(
-                icons.shield_alert(24),
-                class_="w-12 h-12 rounded-full bg-[#FFF0EE] text-[#C84F49] flex items-center justify-center mx-auto",
-            ),
-            h2("Access Denied", class_="text-lg font-bold text-[#14231B] font-jakarta"),
-            p(reason, class_="text-xs text-[#65736A] leading-relaxed"),
-            form(
-                input_el(type="hidden", name="next", value="/"),
-                button(
-                    icons.log_out(14),
-                    span("Sign Out & Return Home"),
-                    type="submit",
-                    class_="px-4 py-2 text-xs font-semibold rounded-full bg-[#EFF2EF] text-[#14231B] hover:bg-[#E1E8E1] transition-colors inline-flex items-center gap-2",
-                ),
-                action="/ssr/auth/sign-out",
-                method="post",
-                class_="pt-2",
-            ),
-            class_="bg-white rounded-2xl border border-[#FADAD7] p-8 max-w-md w-full text-center space-y-4 shadow-sm",
-        ),
-        class_="flex-1 flex flex-col items-center justify-center p-6",
-    )
-    return render_page_shell(
-        page_title="Access Denied — SortSense Operations Console",
-        description="Staff role verification required.",
-        active_path="/dashboard",
-        content=content,
-        current_user=current_user,
-    )
-
-
-def render_dashboard_page(
-    *,
-    current_user: Dict[str, Any],
-) -> str:
+def render_dashboard_page(*, current_user: Dict[str, Any]) -> str:
     """Render the full SortSense Operations Console (/dashboard) in pure Python."""
     role = str(current_user.get("role") or "JANITOR").upper()
     is_admin = role == "ADMIN"
     full_name = str(current_user.get("full_name") or "Staff User")
 
-    tabs = (
-        [
-            ("overview", "Overview"),
-            ("priority", "Priority Queue"),
-            ("stations", "Station Management"),
-            ("diagnostics", "Hardware Diagnostics"),
-            ("staff-areas", "Staff Areas"),
-            ("analytics", "Analytics"),
-            ("disposal-history", "Disposal History"),
-        ]
-        if is_admin
-        else [
-            ("overview", "Overview"),
-            ("priority", "Priority Queue"),
-        ]
-    )
-
-    tab_buttons = []
-    for tab_id, label_txt in tabs:
-        extra = (
-            span(
-                "0",
-                id="tab-priority-badge",
-                class_="hidden ml-0.5 rounded-full px-1.5 text-[10px] font-bold font-mono bg-[#FFF0EE] text-[#C84F49] border border-[#FAD6D2]",
-            )
-            if tab_id == "priority"
-            else None
-        )
-        tab_buttons.append(
-            button(
-                span(label_txt),
-                extra,
-                type="button",
-                role="tab",
-                data_dash_tab=tab_id,
-                aria_selected="true" if tab_id == "overview" else "false",
-                class_=(
-                    "inline-flex items-center gap-1.5 rounded-full min-h-[38px] px-3.5 py-1.5 text-xs font-semibold transition-colors "
-                    + (
-                        "bg-[#14532D] text-white shadow-xs"
-                        if tab_id == "overview"
-                        else "bg-transparent text-[#55655C] hover:bg-[#F2F6F2] hover:text-[#14532D]"
-                    )
-                ),
-            )
-        )
-
-    boot_json = json.dumps(
-        {"role": role, "fullName": full_name, "isAdmin": is_admin},
-        ensure_ascii=False,
-    ).replace("</", "<\\/")
-
-    role_badge_cls = (
-        "bg-[#E9F4EC] text-[#14532D] border-[#CBE4D3]"
-        if is_admin
-        else "bg-[#FFF6E4] text-[#9A6310] border-[#FDE8BF]"
-    )
+    boot_payload = {
+        "role": role,
+        "fullName": full_name,
+        "isAdmin": is_admin,
+        "compartments": list(COMPARTMENT_SLUGS),
+        "catMeta": COMPARTMENT_META,
+        "fleetFilters": FLEET_FILTER_OPTIONS,
+        "icons": get_dashboard_inline_icons(),
+    }
+    boot_json = json.dumps(boot_payload, ensure_ascii=False).replace("</", "<\\/")
 
     content = main_el(
         div(id="dash-toast", role="status", class_="hidden"),
@@ -1470,62 +2332,10 @@ def render_dashboard_page(
             role="alert",
             class_="hidden px-4 py-2.5 bg-[#FFF0EE] border border-[#FADAD7] rounded-2xl text-[#B93832] text-xs font-medium",
         ),
-        section(
-            div(
-                div(
-                    div(
-                        h1(
-                            "Operations Console",
-                            class_="font-jakarta text-xl sm:text-2xl font-extrabold tracking-tight text-[#14231B]",
-                        ),
-                        span(
-                            role,
-                            class_=f"inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider border {role_badge_cls}",
-                        ),
-                        span(
-                            span(class_="h-2 w-2 rounded-full bg-[#16A34A] animate-pulse"),
-                            "Live Campus Telemetry",
-                            class_="inline-flex items-center gap-1.5 rounded-full bg-[#F3F8F4] border border-[#D8E8DD] px-2.5 py-0.5 text-[11px] font-semibold text-[#14532D]",
-                        ),
-                        span(
-                            id="dash-work-area-pill",
-                            class_="hidden inline-flex items-center rounded-full bg-[#FFF6E4] border border-[#FDE8BF] px-2.5 py-0.5 text-[11px] font-semibold text-[#9A6310]",
-                        ),
-                        class_="flex flex-wrap items-center gap-2.5",
-                    ),
-                    p(
-                        span("Welcome back, ", strong(full_name, class_="text-[#1A2620]")),
-                        span(" · ", class_="text-[#D4DDD6]"),
-                        span("Syncing live telemetry...", id="dash-sync-time", class_="font-mono text-[11px]"),
-                        class_="text-xs text-[#617067] m-0",
-                    ),
-                    class_="space-y-1.5 min-w-0",
-                ),
-                div(
-                    select(
-                        option("All Stations (0)" if is_admin else "My Work Area (0)", value="all"),
-                        id="dash-station-filter",
-                        aria_label="Filter by station",
-                        class_="w-full sm:w-auto max-w-full h-10 px-3.5 rounded-full border border-[#DCE5DC] bg-[#F8F9F6] hover:bg-white text-xs font-semibold text-[#1A2620] focus:outline-none focus:border-[#14532D]",
-                    ),
-                    button(
-                        icons.refresh_cw(14),
-                        span("Refresh"),
-                        id="dash-refresh-btn",
-                        type="button",
-                        class_="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F3F7F4] text-xs font-semibold text-[#14532D] transition-colors shrink-0",
-                    ),
-                    class_="flex flex-wrap items-center gap-2.5 w-full lg:w-auto lg:shrink-0",
-                ),
-                class_="flex flex-col lg:flex-row lg:items-center justify-between gap-4",
-            ),
-            div(
-                *tab_buttons,
-                role="tablist",
-                aria_label="Operations Console sections",
-                class_="flex flex-wrap items-center gap-1.5 pt-3 border-t border-[#EFF3EE]",
-            ),
-            class_="bg-white rounded-2xl border border-[#E5EAE4] px-5 py-4 shadow-[0_1px_3px_rgba(20,83,45,0.03)] space-y-4",
+        build_console_header_section(
+            role=role,
+            full_name=full_name,
+            is_admin=is_admin,
         ),
         div(
             div(
@@ -1535,6 +2345,8 @@ def render_dashboard_page(
             id="dash-content-root",
         ),
         div(id="station-crud-modal", class_="hidden"),
+        div(id="station-provision-modal", class_="hidden"),
+        div(id="priority-empty-modal", class_="hidden"),
         raw(f'<script id="dashboard-boot-data" type="application/json">{boot_json}</script>'),
         class_="flex-1 w-full max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-10 py-6 space-y-5 overflow-x-clip",
     )
@@ -1547,3 +2359,9 @@ def render_dashboard_page(
         current_user=current_user,
         extra_scripts=_DASHBOARD_JS,
     )
+
+
+__all__ = [
+    "render_dashboard_page",
+    "render_dashboard_access_denied_page",
+]
