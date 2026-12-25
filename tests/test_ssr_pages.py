@@ -208,6 +208,10 @@ class TestPurePythonLoginFindBinAndDashboard:
         assert "lg:h-[calc(100vh-285px)]" in html
         assert "pointer-events-none" in html
         assert "relative z-0 isolate" in html
+        # Custom minimal scrollbar + hidden-scrollbar utility + custom select chevron
+        assert "scrollbar-none" in html
+        assert "ss-select appearance-none" in html
+        assert "pr-10" in html
 
     def test_login_page_and_sign_in_flow(self):
         fresh = TestClient(app)
@@ -308,6 +312,20 @@ class TestPurePythonLoginFindBinAndDashboard:
         assert "h-9 w-12 rounded-lg" in dash_admin.text
         assert "truncate max-w-[250px]" in dash_admin.text
         assert "text-[11px] font-semibold text-[#176B45] whitespace-nowrap shrink-0" in dash_admin.text
+        # Equal-height Fleet & Inspector, bounded Hardware table, Staff Areas & Disposal History scroll
+        assert "lg:grid-cols-[1.35fr_1fr] gap-5 items-stretch" in dash_admin.text
+        assert "lg:h-[620px]" in dash_admin.text
+        assert "grid-cols-1 md:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2" in dash_admin.text
+        assert "max-h-[400px] overflow-y-auto overflow-x-auto" in dash_admin.text
+        assert 'id="hw-search"' in dash_admin.text
+        assert "data-hw-filter" in dash_admin.text
+        assert 'id="jan-stations-scroll"' in dash_admin.text
+        assert 'id="jan-station-search"' in dash_admin.text
+        assert "max-h-[450px] overflow-y-auto overflow-x-auto pb-3" in dash_admin.text
+        # Custom select styling across header and all dynamic dropdowns
+        assert "ss-select appearance-none" in dash_admin.text
+        assert "wrapSelect(" in dash_admin.text
+        assert "chevron_down" in dash_admin.text
 
         # Already-signed-in staff visiting /login redirects straight to /dashboard
         login_redir = admin_client.get("/login", follow_redirects=False)
@@ -551,6 +569,12 @@ class TestWalkthroughGoogleMapsAndSql42804:
         assert 'id="mobile-menu-toggle"' in html
         assert 'id="primary-nav"' in html
         assert "overflow-x-clip" in html
+        assert 'content="width=device-width, initial-scale=1.0"' in html
+        # Global custom minimal scrollbar + .scrollbar-none + .ss-select rules
+        assert "scrollbar-width: thin;" in html
+        assert "*::-webkit-scrollbar-button" in html
+        assert ".scrollbar-none" in html
+        assert ".ss-select" in html
 
     def test_google_maps_directions_url_validation_fallback_and_place_id(self):
         from api.services.locator import build_google_maps_directions_url

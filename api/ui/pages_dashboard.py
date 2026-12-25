@@ -113,6 +113,8 @@ _DASHBOARD_JS = r"""
     adminStationsLoaded: false,
     regSearch: '',
     regFilter: 'all',
+    hwSearch: '',
+    hwFilter: 'all',
     wasteCategories: [],
     stationModalMode: null,
     editingCode: null,
@@ -128,6 +130,7 @@ _DASHBOARD_JS = r"""
     // Staff Areas tab
     janitors: [],
     janitorStations: [],
+    janitorStationSearch: '',
     selectedJanitorId: null,
     janitorDraftCodes: [],
     janitorMigrationReq: false,
@@ -142,6 +145,16 @@ _DASHBOARD_JS = r"""
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
+  }
+
+  function wrapSelect(selectHtml, wrapperCls, isCompact) {
+    var iconPos = isCompact
+      ? 'pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[#5E6D64] flex items-center'
+      : 'pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[#5E6D64] flex items-center';
+    return '<div class="relative ' + (wrapperCls || '') + '">' +
+      selectHtml +
+      '<span class="' + iconPos + '">' + (ICONS.chevron_down || '') + '</span>' +
+    '</div>';
   }
 
   function fmtCat(slug) {
@@ -579,19 +592,27 @@ _DASHBOARD_JS = r"""
     var hasOffCampus = (state.stations || []).some(function(st) { return st.campus_zone === 'OFF_CAMPUS'; });
 
     return (
-      '<div class="flex flex-col sm:flex-row sm:flex-wrap xl:flex-nowrap items-stretch sm:items-center gap-2 pt-1">' +
+      '<div class="flex flex-col sm:flex-row sm:flex-wrap xl:flex-nowrap items-stretch sm:items-center gap-2 pt-1 min-w-0">' +
         '<div class="relative w-full sm:w-40 shrink-0">' +
           '<input id="ov-station-search" type="search" value="' + esc(state.ovStationSearch) + '" placeholder="Filter stations..." aria-label="Filter stations" class="w-full h-9 px-3 rounded-xl border border-[#DCE5DC] bg-[#F8FAF8] focus:bg-white text-xs text-[#202A25] focus:outline-none focus:border-[#14532D]" />' +
         '</div>' +
-        '<select id="ov-station-switcher" aria-label="Select campus station" class="flex-1 min-w-0 sm:min-w-[200px] h-9 px-3 rounded-xl border border-[#DCE5DC] bg-white text-xs font-semibold text-[#14231B] focus:outline-none focus:border-[#14532D] truncate">' +
-          sw.optsHtml +
-        '</select>' +
+        wrapSelect(
+          '<select id="ov-station-switcher" aria-label="Select campus station" class="ss-select appearance-none w-full h-9 pl-3.5 pr-9 rounded-xl border border-[#DCE5DC] bg-white hover:bg-[#FAFBF9] text-xs font-semibold text-[#14231B] focus:outline-none focus:ring-2 focus:ring-[#14532D]/15 focus:border-[#14532D] truncate cursor-pointer transition-colors">' +
+            sw.optsHtml +
+          '</select>',
+          'flex-1 min-w-0 sm:min-w-[180px]',
+          false
+        ) +
         (hasOffCampus
-          ? '<select id="ov-station-zone" aria-label="Filter by campus zone" class="w-full sm:w-auto h-9 px-2.5 rounded-xl border border-[#DCE5DC] bg-white text-xs font-semibold text-[#4B5B52] focus:outline-none focus:border-[#14532D]">' +
-              '<option value="all"' + (state.ovStationZone === 'all' ? ' selected' : '') + '>All Zones</option>' +
-              '<option value="ON_CAMPUS"' + (state.ovStationZone === 'ON_CAMPUS' ? ' selected' : '') + '>On-Campus</option>' +
-              '<option value="OFF_CAMPUS"' + (state.ovStationZone === 'OFF_CAMPUS' ? ' selected' : '') + '>Off-Campus</option>' +
-            '</select>'
+          ? wrapSelect(
+              '<select id="ov-station-zone" aria-label="Filter by campus zone" class="ss-select appearance-none w-full h-9 pl-3.5 pr-9 rounded-xl border border-[#DCE5DC] bg-white hover:bg-[#FAFBF9] text-xs font-semibold text-[#4B5B52] focus:outline-none focus:ring-2 focus:ring-[#14532D]/15 focus:border-[#14532D] cursor-pointer transition-colors">' +
+                '<option value="all"' + (state.ovStationZone === 'all' ? ' selected' : '') + '>All Zones</option>' +
+                '<option value="ON_CAMPUS"' + (state.ovStationZone === 'ON_CAMPUS' ? ' selected' : '') + '>On-Campus</option>' +
+                '<option value="OFF_CAMPUS"' + (state.ovStationZone === 'OFF_CAMPUS' ? ' selected' : '') + '>Off-Campus</option>' +
+              '</select>',
+              'w-full sm:w-auto shrink-0',
+              false
+            )
           : '') +
         '<div class="inline-flex items-center justify-between sm:justify-center gap-1 shrink-0 rounded-xl border border-[#DCE5DC] bg-[#F8FAF8] px-1.5 h-9">' +
           '<button type="button" id="ov-station-prev" title="Previous station" aria-label="Previous station" class="h-7 w-7 rounded-lg hover:bg-white text-[#14532D] font-bold text-sm grid place-items-center transition-colors">‹</button>' +
@@ -698,13 +719,17 @@ _DASHBOARD_JS = r"""
               '<span class="text-[11px] text-[#617067]">Logs to bin_emptying_events &amp; resets fill to 0%</span>' +
             '</div>' +
             '<div class="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">' +
-              '<select id="ov-empty-target" class="w-full sm:w-auto h-10 px-3 rounded-xl border border-[#DCE5DC] bg-white text-xs font-semibold text-[#14231B]">' +
-                '<option value="all"' + (state.emptyTarget === 'all' ? ' selected' : '') + '>All Compartments</option>' +
-                '<option value="plastic"' + (state.emptyTarget === 'plastic' ? ' selected' : '') + '>Plastic Only</option>' +
-                '<option value="paper"' + (state.emptyTarget === 'paper' ? ' selected' : '') + '>Paper Only</option>' +
-                '<option value="metal"' + (state.emptyTarget === 'metal' ? ' selected' : '') + '>Metal Only</option>' +
-                '<option value="general"' + (state.emptyTarget === 'general' ? ' selected' : '') + '>General Waste Only</option>' +
-              '</select>' +
+              wrapSelect(
+                '<select id="ov-empty-target" aria-label="Target compartment to empty" class="ss-select appearance-none w-full h-10 pl-4 pr-10 rounded-xl border border-[#DCE5DC] bg-white hover:bg-[#FAFBF9] text-xs font-semibold text-[#14231B] focus:outline-none focus:ring-2 focus:ring-[#14532D]/15 focus:border-[#14532D] cursor-pointer transition-colors">' +
+                  '<option value="all"' + (state.emptyTarget === 'all' ? ' selected' : '') + '>All Compartments</option>' +
+                  '<option value="plastic"' + (state.emptyTarget === 'plastic' ? ' selected' : '') + '>Plastic Only</option>' +
+                  '<option value="paper"' + (state.emptyTarget === 'paper' ? ' selected' : '') + '>Paper Only</option>' +
+                  '<option value="metal"' + (state.emptyTarget === 'metal' ? ' selected' : '') + '>Metal Only</option>' +
+                  '<option value="general"' + (state.emptyTarget === 'general' ? ' selected' : '') + '>General Waste Only</option>' +
+                '</select>',
+                'w-full sm:w-auto shrink-0',
+                false
+              ) +
               '<input id="ov-empty-notes" type="text" value="' + esc(state.emptyNotes) + '" placeholder="Optional maintenance notes..." class="w-full sm:flex-1 sm:min-w-[160px] h-10 px-3 rounded-xl border border-[#DCE5DC] bg-white text-xs text-[#202A25]" />' +
               '<button type="button" id="ov-empty-submit" class="w-full sm:w-auto h-10 px-5 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold transition-colors">Confirm Emptying</button>' +
             '</div>' +
@@ -914,7 +939,7 @@ _DASHBOARD_JS = r"""
         toolbarHtml +
         (totalCount === 0
           ? '<div class="py-10 text-center text-xs text-[#617067]">' + (state.adminStationsLoaded ? 'No stations registered yet. Click + New Station to add one.' : 'Loading station registry from Supabase...') + '</div>'
-          : '<div class="max-h-[420px] overflow-y-auto overflow-x-auto"><table class="w-full min-w-[760px] text-left text-xs border-collapse"><thead class="sticky top-0 z-10 bg-white border-b border-[#E5E7EB] shadow-[0_1px_0_#E5E7EB] text-[#6B7280] uppercase text-[11px]"><tr><th class="px-4 py-2.5 whitespace-nowrap">Station</th><th class="px-3 py-2.5 whitespace-nowrap">Location &amp; GPS</th><th class="px-3 py-2.5 whitespace-nowrap">Hierarchy</th><th class="px-3 py-2.5 whitespace-nowrap">Status</th><th class="px-4 py-2.5 text-right whitespace-nowrap">Actions</th></tr></thead><tbody id="reg-table-body" class="divide-y divide-[#E5E7EB]">' + renderRegistryTableRows(filtered) + '</tbody></table></div>') +
+          : '<div class="w-full max-h-[420px] overflow-y-auto overflow-x-auto pb-2"><table class="w-full min-w-[760px] text-left text-xs border-collapse"><thead class="sticky top-0 z-10 bg-white border-b border-[#E5E7EB] shadow-[0_1px_0_#E5E7EB] text-[#6B7280] uppercase text-[11px]"><tr><th class="px-4 py-2.5 whitespace-nowrap">Station</th><th class="px-3 py-2.5 whitespace-nowrap">Location &amp; GPS</th><th class="px-3 py-2.5 whitespace-nowrap">Hierarchy</th><th class="px-3 py-2.5 whitespace-nowrap">Status</th><th class="px-4 py-2.5 text-right whitespace-nowrap">Actions</th></tr></thead><tbody id="reg-table-body" class="divide-y divide-[#E5E7EB]">' + renderRegistryTableRows(filtered) + '</tbody></table></div>') +
       '</section>'
     );
   }
@@ -934,7 +959,7 @@ _DASHBOARD_JS = r"""
       { id: 'red', label: 'Critical (≥85%)', actCls: 'bg-[#C84F49] text-white', idleCls: 'bg-[#FFF0EE] text-[#C84F49] hover:bg-[#FADAD7]' }
     ].map(function(f) {
       var isAct = state.fleetFilter === f.id;
-      return '<button type="button" data-fleet-filter="' + f.id + '" class="px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-colors ' + (isAct ? f.actCls : f.idleCls) + '">' + esc(f.label) + '</button>';
+      return '<button type="button" data-fleet-filter="' + f.id + '" class="px-2.5 py-1 text-[11px] font-semibold rounded-lg transition-colors whitespace-nowrap ' + (isAct ? f.actCls : f.idleCls) + '">' + esc(f.label) + '</button>';
     }).join('');
 
     function fmtMini(st, cat) {
@@ -944,8 +969,8 @@ _DASHBOARD_JS = r"""
     }
 
     var cardsHtml = filtered.length === 0
-      ? '<div class="p-8 text-center bg-white rounded-2xl border border-[#E1E8E1] text-xs text-[#65736A]">No stations currently match this operational filter.</div>'
-      : '<div class="grid grid-cols-1 md:grid-cols-2 gap-4">' + filtered.map(function(st) {
+      ? '<div class="p-8 text-center rounded-xl border border-dashed border-[#DCE5DC] bg-[#FAFBF9] text-xs text-[#65736A]">No stations currently match this operational filter.</div>'
+      : '<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-3 pb-2">' + filtered.map(function(st) {
           var isSel = active && active.station_id === st.station_id;
           var connLabel = st.has_sensor_error
             ? 'Sensor Error'
@@ -955,55 +980,59 @@ _DASHBOARD_JS = r"""
           var sigColor = st.has_sensor_error ? 'text-[#9A3412]' : (st.is_online ? 'text-[#48A868]' : 'text-[#65736A]');
 
           return (
-            '<div data-fleet-select="' + esc(st.station_id) + '" class="p-4 sm:p-5 rounded-2xl border cursor-pointer transition-all ' +
-              (isSel ? 'border-[#176B45] bg-[#E9F3ED]/30 ring-1 ring-[#176B45]/25' : 'border-[#E1E8E1] bg-white hover:border-[#CDE3D5]') + '">' +
-              '<div class="flex items-start justify-between gap-2 mb-3">' +
-                '<div class="min-w-0">' +
-                  '<h4 class="font-bold text-sm text-[#202A25] font-jakarta truncate">' + esc(st.name) + '</h4>' +
-                  '<div class="flex flex-wrap items-center gap-2 mt-1 text-xs text-[#65736A]">' +
-                    '<span class="font-mono bg-[#EFF2EF] px-1.5 py-0.5 rounded text-[11px] font-semibold">' + esc(st.station_id) + '</span>' +
+            '<div data-fleet-select="' + esc(st.station_id) + '" class="min-w-0 p-3.5 rounded-xl border cursor-pointer transition-all ' +
+              (isSel ? 'border-[#176B45] bg-[#E9F3ED]/30 ring-1 ring-[#176B45]/25 shadow-sm' : 'border-[#E1E8E1] bg-white hover:border-[#B6CEBE]') + '">' +
+              '<div class="flex items-start justify-between gap-2 mb-2.5">' +
+                '<div class="min-w-0 flex-1">' +
+                  '<h4 class="font-bold text-xs sm:text-sm text-[#202A25] font-jakarta truncate" title="' + esc(st.name) + '">' + esc(st.name) + '</h4>' +
+                  '<div class="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] text-[#65736A]">' +
+                    '<span class="font-mono bg-[#EFF2EF] px-1.5 py-0.5 rounded text-[10px] font-semibold whitespace-nowrap">' + esc(st.station_id) + '</span>' +
                     (hasValidCoords(st)
-                      ? '<span class="inline-flex items-center gap-1 text-[11px] font-mono">' + (ICONS.map_pin || '') + st.latitude.toFixed(4) + ', ' + st.longitude.toFixed(4) + '</span>'
-                      : '<span class="text-[11px] text-[#65736A]/70 italic">GPS Pending</span>') +
+                      ? '<span class="inline-flex items-center gap-1 text-[10px] font-mono whitespace-nowrap">' + (ICONS.map_pin || '') + st.latitude.toFixed(4) + ', ' + st.longitude.toFixed(4) + '</span>'
+                      : '<span class="text-[10px] text-[#65736A]/70 italic whitespace-nowrap">GPS Pending</span>') +
                   '</div>' +
                 '</div>' +
-                '<div class="flex items-center gap-1.5 shrink-0">' +
+                '<div class="flex items-center gap-1 shrink-0">' +
                   renderStatusBadgeHtml(st) +
-                  '<button type="button" data-open-qr="' + esc(st.station_id) + '" title="QR GPS Provisioning" class="p-1.5 rounded-lg border border-[#E1E8E1] bg-white hover:bg-[#E9F3ED] text-[#14532D] transition-colors">' + (ICONS.qr_code || '') + '</button>' +
+                  '<button type="button" data-open-qr="' + esc(st.station_id) + '" title="QR GPS Provisioning" class="h-7 w-7 grid place-items-center rounded-lg border border-[#E1E8E1] bg-white hover:bg-[#E9F3ED] text-[#14532D] transition-colors shrink-0">' + (ICONS.qr_code || '') + '</button>' +
                 '</div>' +
               '</div>' +
-              '<div class="grid grid-cols-4 gap-2 pt-3 border-t border-[#E1E8E1]/80 text-center">' +
-                '<div class="p-1.5 rounded-lg bg-[#E9F6F5]"><span class="text-[10px] text-[#65736A] font-medium block">Plastic</span><span class="text-xs font-mono font-bold text-[#38A6A0]">' + fmtMini(st, 'plastic') + '</span></div>' +
-                '<div class="p-1.5 rounded-lg bg-[#FCF5E9]"><span class="text-[10px] text-[#65736A] font-medium block">Paper</span><span class="text-xs font-mono font-bold text-[#D49A3A]">' + fmtMini(st, 'paper') + '</span></div>' +
-                '<div class="p-1.5 rounded-lg bg-[#F0F3F7]"><span class="text-[10px] text-[#65736A] font-medium block">Metal</span><span class="text-xs font-mono font-bold text-[#71849A]">' + fmtMini(st, 'metal') + '</span></div>' +
-                '<div class="p-1.5 rounded-lg bg-[#F4F2F0]"><span class="text-[10px] text-[#65736A] font-medium block">General</span><span class="text-xs font-mono font-bold text-[#776F68]">' + fmtMini(st, 'general') + '</span></div>' +
+              '<div class="grid grid-cols-4 gap-1.5 pt-2.5 border-t border-[#E1E8E1]/80 text-center">' +
+                '<div class="min-w-0 px-1 py-1.5 rounded-lg bg-[#E9F6F5]"><span class="text-[10px] text-[#65736A] font-medium block truncate">Plastic</span><span class="text-[11px] font-mono font-bold text-[#38A6A0]">' + fmtMini(st, 'plastic') + '</span></div>' +
+                '<div class="min-w-0 px-1 py-1.5 rounded-lg bg-[#FCF5E9]"><span class="text-[10px] text-[#65736A] font-medium block truncate">Paper</span><span class="text-[11px] font-mono font-bold text-[#D49A3A]">' + fmtMini(st, 'paper') + '</span></div>' +
+                '<div class="min-w-0 px-1 py-1.5 rounded-lg bg-[#F0F3F7]"><span class="text-[10px] text-[#65736A] font-medium block truncate">Metal</span><span class="text-[11px] font-mono font-bold text-[#71849A]">' + fmtMini(st, 'metal') + '</span></div>' +
+                '<div class="min-w-0 px-1 py-1.5 rounded-lg bg-[#F4F2F0]"><span class="text-[10px] text-[#65736A] font-medium block truncate">General</span><span class="text-[11px] font-mono font-bold text-[#776F68]">' + fmtMini(st, 'general') + '</span></div>' +
               '</div>' +
-              '<div class="flex items-center justify-between gap-2 mt-3 text-[11px] text-[#65736A] pt-2 border-t border-[#E1E8E1]/50">' +
-                '<span class="inline-flex items-center gap-1.5"><span class="' + sigColor + '">' + (ICONS.signal || '') + '</span><span>' + esc(connLabel) + '</span></span>' +
-                '<span class="font-mono">' + (st.updated_at ? ('Reading ' + fmtTimeShort(st.updated_at)) : 'No reading') + '</span>' +
+              '<div class="flex items-center justify-between gap-2 mt-2.5 text-[11px] text-[#65736A] pt-2 border-t border-[#E1E8E1]/50">' +
+                '<span class="inline-flex items-center gap-1.5 whitespace-nowrap"><span class="' + sigColor + '">' + (ICONS.signal || '') + '</span><span>' + esc(connLabel) + '</span></span>' +
+                '<span class="font-mono whitespace-nowrap">' + (st.updated_at ? ('Reading ' + fmtTimeShort(st.updated_at)) : 'No reading') + '</span>' +
               '</div>' +
             '</div>'
           );
         }).join('') + '</div>';
 
     return (
-      '<div class="space-y-4">' +
-        '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-[#E5EAE4] shadow-[0_1px_2px_rgba(20,83,45,0.03)]">' +
-          '<div>' +
-            '<h3 class="font-bold text-sm text-[#14231B] font-jakarta inline-flex items-center gap-2"><span class="text-[#176B45]">' + (ICONS.navigation || '') + '</span><span>Campus Station Fleet</span></h3>' +
-            '<p class="text-xs text-[#65736A] m-0 mt-0.5">Real-time telemetry and operational condition across deployed university units</p>' +
+      '<section class="flex flex-col h-full min-h-0 bg-white rounded-2xl border border-[#E5EAE4] shadow-[0_1px_3px_rgba(20,83,45,0.03)] overflow-hidden">' +
+        '<div class="shrink-0 px-4 sm:px-5 py-3.5 border-b border-[#EDF1EC] flex flex-col gap-2.5 bg-white">' +
+          '<div class="flex flex-wrap items-center justify-between gap-2">' +
+            '<div class="min-w-0">' +
+              '<h3 class="font-bold text-sm text-[#14231B] font-jakarta inline-flex items-center gap-2"><span class="text-[#176B45]">' + (ICONS.navigation || '') + '</span><span>Campus Station Fleet</span></h3>' +
+              '<p class="text-xs text-[#65736A] m-0 mt-0.5">Real-time telemetry and operational condition across deployed university units</p>' +
+            '</div>' +
           '</div>' +
           '<div class="flex items-center gap-1.5 flex-wrap">' + filterButtons + '</div>' +
         '</div>' +
-        cardsHtml +
-      '</div>'
+        '<div class="flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-4 max-h-[520px] lg:max-h-none bg-[#FAFBF9]/60">' +
+          cardsHtml +
+        '</div>' +
+      '</section>'
     );
   }
 
   function renderStationInspectorCard() {
     var st = getActiveStation();
     if (!st) {
-      return '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-8 text-center text-[#65736A] space-y-2"><h4 class="font-bold text-sm text-[#14231B] font-jakarta">No Station Selected</h4><p class="text-xs max-w-xs mx-auto m-0">Select a station from Campus Station Fleet to inspect compartment fill gauges, QR GPS provisioning, and emptying controls.</p></div>';
+      return '<section class="flex flex-col h-full min-h-0 justify-center bg-white rounded-2xl border border-[#E5EAE4] p-8 text-center text-[#65736A] space-y-2"><h4 class="font-bold text-sm text-[#14231B] font-jakarta">No Station Selected</h4><p class="text-xs max-w-xs mx-auto m-0">Select a station from Campus Station Fleet to inspect compartment fill gauges, QR GPS provisioning, and emptying controls.</p></section>';
     }
 
     var maxFillStr = (typeof st.max_fill_pct === 'number' && isFinite(st.max_fill_pct)) ? (Math.round(st.max_fill_pct) + '%') : 'N/A';
@@ -1019,19 +1048,19 @@ _DASHBOARD_JS = r"""
       var busy = state.inspectorEmptying === cat;
 
       return (
-        '<div class="p-3 rounded-xl border border-[#E5EAE4] bg-[#F8F9F6] flex flex-col sm:flex-row sm:items-center justify-between gap-3">' +
+        '<div class="p-3 rounded-xl border border-[#E5EAE4] bg-[#F8F9F6] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">' +
           '<div class="flex-1 space-y-1.5 min-w-0">' +
             '<div class="flex items-center justify-between gap-2 text-xs">' +
-              '<span class="inline-flex items-center gap-1.5 font-semibold text-[#1A2620]"><span class="h-2.5 w-2.5 rounded-full shrink-0" style="background:' + meta.color + '"></span>' + esc(meta.label) + '</span>' +
+              '<span class="inline-flex items-center gap-1.5 font-semibold text-[#1A2620] min-w-0 truncate"><span class="h-2.5 w-2.5 rounded-full shrink-0" style="background:' + meta.color + '"></span><span class="truncate">' + esc(meta.label) + '</span></span>' +
               (hasErr
-                ? '<span class="text-[10px] font-mono font-bold text-[#9A3412] bg-[#FFEDE5] px-1.5 py-0.5 rounded">SENSOR ERROR</span>'
+                ? '<span class="text-[10px] font-mono font-bold text-[#9A3412] bg-[#FFEDE5] px-1.5 py-0.5 rounded whitespace-nowrap">SENSOR ERROR</span>'
                 : (isUnavail
-                  ? '<span class="text-[10px] font-bold text-[#606E66] bg-[#EFF2EF] px-2 py-0.5 rounded-full">N/A</span>'
-                  : '<span class="font-mono font-bold text-xs ' + pctColor + '">' + Math.round(num) + '%</span>')) +
+                  ? '<span class="text-[10px] font-bold text-[#606E66] bg-[#EFF2EF] px-2 py-0.5 rounded-full whitespace-nowrap">N/A</span>'
+                  : '<span class="font-mono font-bold text-xs whitespace-nowrap ' + pctColor + '">' + Math.round(num) + '%</span>')) +
             '</div>' +
             '<div class="w-full h-2 rounded-full bg-[#E5ECE6] overflow-hidden"><div class="h-full rounded-full transition-all duration-300" style="width:' + (hasErr ? 100 : (isUnavail ? 0 : num)) + '%;background:' + barColor + ';opacity:' + (hasErr ? '0.35' : '1') + '"></div></div>' +
           '</div>' +
-          '<button type="button" data-insp-empty="' + cat + '" ' + (state.inspectorEmptying ? 'disabled' : '') + ' class="shrink-0 inline-flex items-center justify-center gap-1 h-8 px-3 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F2F7F3] text-[11px] font-semibold text-[#14231B] disabled:opacity-50">' +
+          '<button type="button" data-insp-empty="' + cat + '" ' + (state.inspectorEmptying ? 'disabled' : '') + ' class="shrink-0 inline-flex items-center justify-center gap-1 h-8 px-3 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F2F7F3] text-[11px] font-semibold text-[#14231B] disabled:opacity-50 whitespace-nowrap">' +
             (ICONS.trash || '') + '<span>' + (busy ? 'Emptying…' : 'Empty') + '</span>' +
           '</button>' +
         '</div>'
@@ -1039,42 +1068,42 @@ _DASHBOARD_JS = r"""
     }).join('');
 
     return (
-      '<section class="bg-white rounded-2xl border border-[#E5EAE4] shadow-[0_1px_3px_rgba(20,83,45,0.03)] overflow-hidden">' +
-        '<div class="px-5 py-4 border-b border-[#EDF1EC] flex flex-wrap items-start justify-between gap-3">' +
-          '<div class="min-w-0">' +
-            '<div class="flex flex-wrap items-center gap-2">' +
-              '<h3 class="font-bold text-sm text-[#14231B] font-jakarta">' + esc(st.name) + '</h3>' +
-              '<span class="font-mono text-xs px-2 py-0.5 rounded bg-[#EFF2EF] text-[#65736A] font-medium">' + esc(st.station_id) + '</span>' +
-            '</div>' +
-            '<div class="flex flex-wrap items-center gap-2 text-xs text-[#65736A] mt-1">' +
+      '<section class="flex flex-col h-full min-h-0 bg-white rounded-2xl border border-[#E5EAE4] shadow-[0_1px_3px_rgba(20,83,45,0.03)] overflow-hidden">' +
+        '<div class="shrink-0 px-5 py-4 border-b border-[#EDF1EC] space-y-2">' +
+          '<h3 class="font-bold text-sm sm:text-base text-[#14231B] font-jakarta truncate" title="' + esc(st.name) + '">' + esc(st.name) + '</h3>' +
+          '<div class="flex flex-wrap items-center justify-between gap-2">' +
+            '<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#65736A] min-w-0">' +
+              '<span class="font-mono text-[11px] px-2 py-0.5 rounded-md bg-[#EFF2EF] text-[#4B5B52] font-semibold whitespace-nowrap">' + esc(st.station_id) + '</span>' +
               (hasValidCoords(st)
-                ? '<span class="inline-flex items-center gap-1 font-mono text-[11px]"><span class="text-[#14532D]">' + (ICONS.map_pin || '') + '</span>' + st.latitude.toFixed(4) + ', ' + st.longitude.toFixed(4) + '</span>'
-                : '<span class="italic">Coordinates Pending Provisioning</span>') +
-              '<span>•</span>' +
-              '<span>' + (st.updated_at ? ('Last bin reading: ' + fmtTimeShort(st.updated_at) + (st.is_stale ? ' (Stale)' : '')) : 'No reading') + '</span>' +
+                ? '<span class="inline-flex items-center gap-1 font-mono text-[11px] whitespace-nowrap"><span class="text-[#14532D]">' + (ICONS.map_pin || '') + '</span>' + st.latitude.toFixed(4) + ', ' + st.longitude.toFixed(4) + '</span>'
+                : '<span class="italic text-[11px] whitespace-nowrap">GPS pending</span>') +
+            '</div>' +
+            '<div class="flex items-center gap-1.5 shrink-0">' +
+              renderStatusBadgeHtml(st) +
+              '<button type="button" data-open-qr="' + esc(st.station_id) + '" title="Station GPS Provisioning" class="h-8 w-8 grid place-items-center rounded-lg border border-[#DCE5DC] bg-white hover:bg-[#E9F3ED] text-[#14532D] transition-colors shrink-0">' + (ICONS.qr_code || '') + '</button>' +
             '</div>' +
           '</div>' +
-          '<div class="flex items-center gap-2 shrink-0">' +
-            renderStatusBadgeHtml(st) +
-            '<button type="button" data-open-qr="' + esc(st.station_id) + '" title="Station GPS Provisioning" class="p-2 rounded-lg border border-[#DCE5DC] bg-white hover:bg-[#E9F3ED] text-[#14532D] transition-colors">' + (ICONS.qr_code || '') + '</button>' +
+          '<div class="text-[11px] text-[#65736A] inline-flex items-center gap-1">' +
+            (ICONS.clock || '') +
+            '<span>' + (st.updated_at ? ('Last bin reading: ' + fmtTimeShort(st.updated_at) + (st.is_stale ? ' (Stale)' : '')) : 'No reading yet') + '</span>' +
           '</div>' +
         '</div>' +
-        '<div class="p-5 space-y-4">' +
+        '<div class="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4">' +
           (state.inspectorSuccess ? '<div class="p-3 rounded-xl bg-[#E8F5EC] border border-[#BCE0C7] text-xs font-medium text-[#14532D]">' + esc(state.inspectorSuccess) + '</div>' : '') +
           (state.inspectorError ? '<div class="p-3 rounded-xl bg-[#FFF0EE] border border-[#FADAD7] text-xs font-medium text-[#C84F49]">' + esc(state.inspectorError) + '</div>' : '') +
-          '<div class="space-y-3">' +
+          '<div class="space-y-2.5">' +
             '<div class="flex items-center justify-between text-xs font-bold text-[#65736A] uppercase tracking-wider font-jakarta">' +
               '<span>Compartment Fill Gauges</span>' +
-              '<span class="font-mono text-[#14231B]">Max Fill: ' + esc(maxFillStr) + '</span>' +
+              '<span class="font-mono text-[#14231B] whitespace-nowrap">Max Fill: ' + esc(maxFillStr) + '</span>' +
             '</div>' +
-            '<div class="space-y-2.5">' + gaugesHtml + '</div>' +
+            '<div class="space-y-2">' + gaugesHtml + '</div>' +
           '</div>' +
-          '<div class="pt-3 border-t border-[#E5EAE4] space-y-2.5">' +
+          '<div class="pt-3 border-t border-[#E5EAE4] space-y-2.5 pb-1">' +
             '<div><label class="block text-[11px] font-semibold text-[#55645C] mb-1">Maintenance Notes (Optional)</label>' +
             '<input id="insp-empty-notes" type="text" value="' + esc(state.inspectorNotes) + '" placeholder="e.g., Full liner replacement &amp; ToF calibration check" class="w-full h-9 px-3 text-xs border border-[#DCE5DC] rounded-xl bg-white text-[#1A2620]" /></div>' +
             '<div class="flex flex-wrap items-center justify-between gap-2">' +
               '<span class="text-xs text-[#65736A]">Reset all 4 compartments at once:</span>' +
-              '<button type="button" data-insp-empty="all" ' + (state.inspectorEmptying ? 'disabled' : '') + ' class="h-9 px-4 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold disabled:opacity-50">' +
+              '<button type="button" data-insp-empty="all" ' + (state.inspectorEmptying ? 'disabled' : '') + ' class="h-9 px-4 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold disabled:opacity-50 whitespace-nowrap">' +
                 (state.inspectorEmptying === 'all' ? 'Emptying Bins...' : 'Confirm Emptying Bins') +
               '</button>' +
             '</div>' +
@@ -1084,17 +1113,50 @@ _DASHBOARD_JS = r"""
     );
   }
 
-  function renderHardwareDiagnosticsSection() {
-    var rows = (state.stations || []).map(function(st) {
+  function getFilteredHardwareStations() {
+    var q = (state.hwSearch || '').trim().toLowerCase();
+    var f = state.hwFilter || 'all';
+    return (state.stations || []).filter(function(st) {
+      if (f === 'online' && !(st.is_online && !st.is_stale && !st.has_sensor_error)) return false;
+      if (f === 'offline' && (st.is_online && !st.is_stale)) return false;
+      if (f === 'error' && !st.has_sensor_error) return false;
+      if (q) {
+        var hay = (String(st.name || '') + ' ' + String(st.station_id || '') + ' ' + String(st.location_name || '')).toLowerCase();
+        if (hay.indexOf(q) === -1) return false;
+      }
+      return true;
+    });
+  }
+
+  function renderHardwareTableRows(list) {
+    if (!list.length) {
+      return '<tr><td colspan="5" class="py-8 px-4 text-center text-xs text-[#617067]">No hardware stations match your filter.</td></tr>';
+    }
+    return list.map(function(st) {
       var h = computeStationHealth(st);
       var wifiCls = st.has_sensor_error ? 'text-[#9A3412]' : (h.isLive ? 'text-[#48A868]' : 'text-[#65736A]');
       return '<tr class="hover:bg-[#E9F3ED]/30 transition-colors">' +
-        '<td class="py-3 px-4 font-mono text-xs"><span class="inline-flex items-center gap-2"><span class="' + wifiCls + '">' + (ICONS.wifi || '') + '</span><span class="text-[#65736A]">Unverified (devices restricted)</span></span></td>' +
-        '<td class="py-3 px-4 font-medium text-[#14231B]">' + esc(st.name) + ' <span class="font-mono text-[11px] text-[#65736A]">(' + esc(st.station_id) + ')</span></td>' +
-        '<td class="py-3 px-4">' + renderStatusBadgeHtml(st) + '</td>' +
-        '<td class="py-3 px-4 font-mono text-[11px] text-[#65736A]">' + esc(formatSensorSummary(st, h)) + '</td>' +
-        '<td class="py-3 px-4 font-mono text-[11px] text-[#65736A]"><span class="inline-flex items-center gap-1">' + (ICONS.clock || '') + (st.updated_at ? (fmtTimeShort(st.updated_at) + (st.is_stale ? ' (Stale)' : '')) : 'No reading') + '</span></td>' +
+        '<td class="py-2.5 px-3 font-mono text-[11px] whitespace-nowrap"><span class="inline-flex items-center gap-1.5"><span class="' + wifiCls + '">' + (ICONS.wifi || '') + '</span><span class="text-[#65736A]">Unverified (devices restricted)</span></span></td>' +
+        '<td class="py-2.5 px-3"><div class="flex items-center gap-1.5 min-w-0"><span class="font-medium text-[#14231B] truncate max-w-[220px]" title="' + esc(st.name) + '">' + esc(st.name) + '</span><span class="font-mono text-[11px] text-[#65736A] whitespace-nowrap shrink-0">(' + esc(st.station_id) + ')</span></div></td>' +
+        '<td class="py-2.5 px-3 whitespace-nowrap">' + renderStatusBadgeHtml(st) + '</td>' +
+        '<td class="py-2.5 px-3 font-mono text-[11px] text-[#65736A] whitespace-nowrap">' + esc(formatSensorSummary(st, h)) + '</td>' +
+        '<td class="py-2.5 px-3 font-mono text-[11px] text-[#65736A] whitespace-nowrap"><span class="inline-flex items-center gap-1 whitespace-nowrap">' + (ICONS.clock || '') + (st.updated_at ? (fmtTimeShort(st.updated_at) + (st.is_stale ? ' (Stale)' : '')) : 'No reading') + '</span></td>' +
       '</tr>';
+    }).join('');
+  }
+
+  function renderHardwareDiagnosticsSection() {
+    var allStations = state.stations || [];
+    var filteredHw = getFilteredHardwareStations();
+    var hwPills = [
+      { id: 'all', label: 'All' },
+      { id: 'online', label: 'Online' },
+      { id: 'offline', label: 'Offline / Unknown' },
+      { id: 'error', label: 'Sensor Error' }
+    ].map(function(p) {
+      var act = state.hwFilter === p.id;
+      return '<button type="button" data-hw-filter="' + p.id + '" class="rounded-full px-2.5 py-1 text-[11px] font-semibold border transition-colors whitespace-nowrap ' +
+        (act ? 'bg-[#14532D] text-white border-[#14532D]' : 'bg-white text-[#4B5B52] border-[#DCE5DC] hover:bg-[#EEF5F0]') + '">' + esc(p.label) + '</button>';
     }).join('');
 
     var simBins = [];
@@ -1115,22 +1177,41 @@ _DASHBOARD_JS = r"""
     }).join('');
 
     return (
-      '<section class="bg-white rounded-2xl border border-[#E5EAE4] shadow-[0_1px_3px_rgba(20,83,45,0.03)] overflow-hidden">' +
+      '<section class="bg-white rounded-2xl border border-[#E5EAE4] shadow-[0_1px_3px_rgba(20,83,45,0.03)] overflow-hidden min-w-0">' +
         '<div class="px-5 py-4 border-b border-[#EDF1EC]">' +
           '<h3 class="font-bold text-sm sm:text-base text-[#14231B] font-jakarta inline-flex items-center gap-2"><span class="text-[#176B45]">' + (ICONS.cpu || '') + '</span><span>Hardware Controllers &amp; Sensor Telemetry</span></h3>' +
           '<p class="text-xs text-[#65736A] m-0 mt-0.5">Live ESP32-S3 controller connectivity, ToF distance sensor telemetry stream, and safe non-hardware bin simulator</p>' +
         '</div>' +
-        '<div class="overflow-x-auto"><table class="w-full text-left text-xs"><thead class="bg-[#F7F8F4] text-[#65736A] uppercase tracking-wider font-semibold border-b border-[#E1E8E1] text-[11px]"><tr><th class="py-2.5 px-4">Device Registration</th><th class="py-2.5 px-4">Target Unit</th><th class="py-2.5 px-4">Telemetry Health</th><th class="py-2.5 px-4">Sensor Readings</th><th class="py-2.5 px-4">Last Bin Reading</th></tr></thead><tbody class="divide-y divide-[#E1E8E1]">' + rows + '</tbody></table></div>' +
+        '<div class="px-5 py-3 border-b border-[#EDF1EC] bg-[#FAFBF9] flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">' +
+          '<div class="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 min-w-0">' +
+            '<input id="hw-search" type="search" value="' + esc(state.hwSearch) + '" placeholder="Filter by station name or code..." aria-label="Filter hardware telemetry" class="w-full sm:w-64 h-9 px-3.5 rounded-full border border-[#DCE5DC] bg-white text-xs text-[#202A25] focus:outline-none focus:border-[#14532D]" />' +
+            '<div class="flex items-center gap-1.5 flex-wrap">' + hwPills + '</div>' +
+          '</div>' +
+          '<span id="hw-count" class="text-[11px] font-semibold text-[#617067] tabular-nums whitespace-nowrap shrink-0">Showing ' + filteredHw.length + ' of ' + allStations.length + ' units</span>' +
+        '</div>' +
+        '<div class="w-full max-h-[400px] overflow-y-auto overflow-x-auto pb-2"><table class="w-full min-w-[760px] text-left text-xs border-collapse"><thead class="sticky top-0 z-10 bg-white text-[#65736A] uppercase tracking-wider font-semibold border-b border-[#E1E8E1] shadow-[0_1px_0_#E1E8E1] text-[11px]"><tr><th class="py-2.5 px-3 whitespace-nowrap">Device Registration</th><th class="py-2.5 px-3 whitespace-nowrap">Target Unit</th><th class="py-2.5 px-3 whitespace-nowrap">Telemetry Health</th><th class="py-2.5 px-3 whitespace-nowrap">Sensor Readings</th><th class="py-2.5 px-3 whitespace-nowrap">Last Bin Reading</th></tr></thead><tbody id="hw-table-body" class="divide-y divide-[#E1E8E1]">' + renderHardwareTableRows(filteredHw) + '</tbody></table></div>' +
         '<div class="p-5 border-t border-[#EDF1EC] space-y-4">' +
           '<div class="p-4 rounded-xl bg-[#F7F8F4] border border-[#E1E8E1] text-xs text-[#65736A] leading-relaxed">' +
             '<strong class="text-[#202A25]">Hardware Telemetry Stream:</strong> Live sensor telemetry is ingested from ESP32-S3 nodes via <code>POST /api/telemetry/fill-levels</code>. Below, ADMIN accounts can safely simulate fill readings on bins without active physical sensors (never overwrites live HARDWARE telemetry).' +
           '</div>' +
           (simBins.length > 0
             ? '<form id="diag-sim-form" class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end text-xs">' +
-                '<div class="md:col-span-5"><label class="block font-semibold text-[#14231B] mb-1">Simulate Target Bin</label><select id="diag-sim-bin" class="w-full h-9 px-3 rounded-xl border border-[#DCE5DC] bg-white">' + simOpts + '</select></div>' +
-                '<div class="md:col-span-3"><label class="block font-semibold text-[#14231B] mb-1">Status</label><select id="diag-sim-status" class="w-full h-9 px-3 rounded-xl border border-[#DCE5DC] bg-white"><option value="NORMAL"' + (state.simStatus !== 'SENSOR_ERROR' ? ' selected' : '') + '>NORMAL</option><option value="SENSOR_ERROR"' + (state.simStatus === 'SENSOR_ERROR' ? ' selected' : '') + '>SENSOR_ERROR</option></select></div>' +
-                '<div class="md:col-span-2"><label class="block font-semibold text-[#14231B] mb-1">Fill % (0–100)</label><input id="diag-sim-fill" type="number" min="0" max="100" step="1" value="' + esc(state.simFillPct) + '" class="w-full h-9 px-3 rounded-xl border border-[#DCE5DC] bg-white" /></div>' +
-                '<div class="md:col-span-2"><button type="submit" id="diag-sim-submit" class="w-full h-9 px-4 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold">Simulate Fill</button></div>' +
+                '<div class="md:col-span-5 min-w-0"><label class="block font-semibold text-[#14231B] mb-1">Simulate Target Bin</label>' +
+                  wrapSelect(
+                    '<select id="diag-sim-bin" class="ss-select appearance-none w-full h-9 pl-3.5 pr-9 rounded-xl border border-[#DCE5DC] bg-white hover:bg-[#FAFBF9] text-xs focus:outline-none focus:ring-2 focus:ring-[#14532D]/15 focus:border-[#14532D] truncate cursor-pointer">' + simOpts + '</select>',
+                    'w-full',
+                    false
+                  ) +
+                '</div>' +
+                '<div class="md:col-span-3 min-w-0"><label class="block font-semibold text-[#14231B] mb-1">Status</label>' +
+                  wrapSelect(
+                    '<select id="diag-sim-status" class="ss-select appearance-none w-full h-9 pl-3.5 pr-9 rounded-xl border border-[#DCE5DC] bg-white hover:bg-[#FAFBF9] text-xs focus:outline-none focus:ring-2 focus:ring-[#14532D]/15 focus:border-[#14532D] cursor-pointer"><option value="NORMAL"' + (state.simStatus !== 'SENSOR_ERROR' ? ' selected' : '') + '>NORMAL</option><option value="SENSOR_ERROR"' + (state.simStatus === 'SENSOR_ERROR' ? ' selected' : '') + '>SENSOR_ERROR</option></select>',
+                    'w-full',
+                    false
+                  ) +
+                '</div>' +
+                '<div class="md:col-span-2 min-w-0"><label class="block font-semibold text-[#14231B] mb-1">Fill % (0–100)</label><input id="diag-sim-fill" type="number" min="0" max="100" step="1" value="' + esc(state.simFillPct) + '" class="w-full h-9 px-3 rounded-xl border border-[#DCE5DC] bg-white" /></div>' +
+                '<div class="md:col-span-2 min-w-0"><button type="submit" id="diag-sim-submit" class="w-full h-9 px-4 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold whitespace-nowrap">Simulate Fill</button></div>' +
               '</form>'
             : '') +
         '</div>' +
@@ -1140,11 +1221,11 @@ _DASHBOARD_JS = r"""
 
   function renderStationManagement() {
     return (
-      '<div class="space-y-5">' +
+      '<div class="space-y-5 min-w-0">' +
         renderStationRegistryCard() +
-        '<div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">' +
-          '<div class="lg:col-span-7 min-w-0">' + renderCampusStationFleetCard() + '</div>' +
-          '<div class="lg:col-span-5 min-w-0">' + renderStationInspectorCard() + '</div>' +
+        '<div class="grid grid-cols-1 lg:grid-cols-[1.35fr_1fr] gap-5 items-stretch">' +
+          '<div class="min-w-0 flex flex-col lg:h-[620px]">' + renderCampusStationFleetCard() + '</div>' +
+          '<div class="min-w-0 flex flex-col lg:h-[620px]">' + renderStationInspectorCard() + '</div>' +
         '</div>' +
         renderHardwareDiagnosticsSection() +
       '</div>'
@@ -1152,12 +1233,49 @@ _DASHBOARD_JS = r"""
   }
 
   /* =====================================================================
-   * 4. STAFF AREAS TAB (Janitor Work-Area Assignments)
+   * 4. STAFF AREAS TAB (Janitor Work-Area Assignments — Bounded Scroll)
    * ===================================================================== */
+  function renderStaffZoneCheckboxes(list, accentBorder) {
+    if (!list.length) return '<p class="text-xs text-[#617067] italic py-1">No matching stations in this zone.</p>';
+    return '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">' + list.map(function(st) {
+      var checked = state.janitorDraftCodes.indexOf(st.station_code) !== -1;
+      return '<label class="flex items-start gap-2.5 rounded-xl border p-2.5 cursor-pointer transition-colors min-w-0 ' + (checked ? accentBorder : 'border-[#E5EAE4] bg-white hover:border-[#C5D8CB]') + '">' +
+        '<input type="checkbox" data-janitor-station="' + esc(st.station_code) + '"' + (checked ? ' checked' : '') + ' class="mt-0.5 h-4 w-4 accent-[#14532D] shrink-0" />' +
+        '<div class="min-w-0 flex-1"><div class="text-xs font-bold text-[#14231B] truncate" title="' + esc(st.station_name) + '">' + esc(st.station_name) + '</div><div class="text-[11px] text-[#617067] truncate" title="' + esc(st.station_code + (st.location_name ? ' · ' + st.location_name : '')) + '"><span class="font-mono">' + esc(st.station_code) + '</span>' + (st.location_name ? ' · ' + esc(st.location_name) : '') + '</div></div>' +
+      '</label>';
+    }).join('') + '</div>';
+  }
+
+  function renderStaffStationSectionsHtml() {
+    var q = (state.janitorStationSearch || '').trim().toLowerCase();
+    var all = (state.janitorStations || []).filter(function(s) {
+      if (!q) return true;
+      var hay = (String(s.station_name || '') + ' ' + String(s.station_code || '') + ' ' + String(s.location_name || '')).toLowerCase();
+      return hay.indexOf(q) !== -1;
+    });
+    var onCampus = all.filter(function(s) { return s.campus_zone !== 'OFF_CAMPUS'; });
+    var offCampus = all.filter(function(s) { return s.campus_zone === 'OFF_CAMPUS'; });
+
+    return (
+      '<div class="space-y-2.5">' +
+        '<div class="sticky top-0 z-10 bg-white/95 backdrop-blur-sm py-1.5 border-b border-[#F1F5F1] flex flex-wrap items-center justify-between gap-2">' +
+          '<span class="text-xs font-bold text-[#14532D]">On-Campus Stations (' + onCampus.length + ')</span>' +
+          '<span class="text-[11px] text-[#617067] whitespace-nowrap">Default coverage zone</span>' +
+        '</div>' +
+        renderStaffZoneCheckboxes(onCampus, 'border-[#14532D] bg-[#F3F8F4]') +
+      '</div>' +
+      '<div class="space-y-2.5 pt-2">' +
+        '<div class="sticky top-0 z-10 bg-white/95 backdrop-blur-sm py-1.5 border-b border-[#F1F5F1] flex flex-wrap items-center justify-between gap-2">' +
+          '<span class="text-xs font-bold text-[#9A6310]">Off-Campus / External Stations (' + offCampus.length + ')</span>' +
+          '<span class="text-[11px] text-[#9A6310] whitespace-nowrap">Explicit assignment required</span>' +
+        '</div>' +
+        renderStaffZoneCheckboxes(offCampus, 'border-[#C48419] bg-[#FFF8EB]') +
+      '</div>'
+    );
+  }
+
   function renderStaffAreas() {
     var sel = state.janitors.find(function(j) { return j.user_id === state.selectedJanitorId; }) || null;
-    var onCampus = state.janitorStations.filter(function(s) { return s.campus_zone !== 'OFF_CAMPUS'; });
-    var offCampus = state.janitorStations.filter(function(s) { return s.campus_zone === 'OFF_CAMPUS'; });
 
     var migrationBanner = state.janitorMigrationReq
       ? '<div class="rounded-2xl border border-[#FDE8BF] bg-[#FFF6E4] px-4 py-3 text-xs text-[#9A6310]"><strong>Supabase Migration Needed:</strong> ' + esc(state.janitorMigrationHint) + '</div>'
@@ -1168,41 +1286,43 @@ _DASHBOARD_JS = r"""
       var isCustom = j.assignment_mode === 'CUSTOM';
       return '<button type="button" data-select-janitor="' + esc(j.user_id) + '" class="w-full text-left rounded-xl border p-3 transition-colors space-y-1 ' +
         (isSel ? 'border-[#14532D] bg-[#F3F8F4]' : 'border-[#E8EEE8] bg-white hover:bg-[#FAFBF9]') + '">' +
-        '<div class="flex items-center justify-between gap-2"><span class="text-xs font-bold text-[#14231B] truncate">' + esc(j.full_name) + '</span><span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ' + (j.is_active ? 'bg-[#E9F4EC] text-[#14532D]' : 'bg-[#F3F4F6] text-[#6B7280]') + '">' + (j.is_active ? 'Active' : 'Inactive') + '</span></div>' +
+        '<div class="flex items-center justify-between gap-2"><span class="text-xs font-bold text-[#14231B] truncate">' + esc(j.full_name) + '</span><span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase whitespace-nowrap shrink-0 ' + (j.is_active ? 'bg-[#E9F4EC] text-[#14532D]' : 'bg-[#F3F4F6] text-[#6B7280]') + '">' + (j.is_active ? 'Active' : 'Inactive') + '</span></div>' +
         (j.email ? '<div class="text-[11px] text-[#617067] truncate">' + esc(j.email) + '</div>' : '') +
-        '<div><span class="inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold border ' + (isCustom ? 'bg-[#EEF5F0] text-[#14532D] border-[#CBE4D3]' : 'bg-[#FFF6E4] text-[#9A6310] border-[#FDE8BF]') + '">' +
+        '<div><span class="inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold border whitespace-nowrap ' + (isCustom ? 'bg-[#EEF5F0] text-[#14532D] border-[#CBE4D3]' : 'bg-[#FFF6E4] text-[#9A6310] border-[#FDE8BF]') + '">' +
           (isCustom ? 'Custom · ' + j.assigned_station_codes.length + ' Station(s)' : 'Default · On-Campus Only (' + j.effective_station_count + ')') + '</span></div>' +
       '</button>';
     }).join('');
 
-    function renderZoneBoxes(list, accentBorder) {
-      if (!list.length) return '<p class="text-xs text-[#617067] italic">No stations in this zone yet.</p>';
-      return '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">' + list.map(function(st) {
-        var checked = state.janitorDraftCodes.indexOf(st.station_code) !== -1;
-        return '<label class="flex items-start gap-3 rounded-xl border p-3 cursor-pointer ' + (checked ? accentBorder : 'border-[#E5EAE4] bg-white') + '">' +
-          '<input type="checkbox" data-janitor-station="' + esc(st.station_code) + '"' + (checked ? ' checked' : '') + ' class="mt-0.5 h-4 w-4 accent-[#14532D]" />' +
-          '<div class="min-w-0"><div class="text-xs font-bold text-[#14231B] truncate">' + esc(st.station_name) + '</div><div class="text-[11px] text-[#617067] truncate"><span class="font-mono">' + esc(st.station_code) + '</span>' + (st.location_name ? ' · ' + esc(st.location_name) : '') + '</div></div>' +
-        '</label>';
-      }).join('') + '</div>';
-    }
-
     return (
-      '<div class="space-y-5">' +
+      '<div class="space-y-5 min-w-0">' +
         '<section class="bg-white rounded-2xl border border-[#E5EAE4] px-5 py-4 flex flex-wrap items-center justify-between gap-3">' +
-          '<div><h2 class="font-jakarta text-base sm:text-lg font-extrabold text-[#14231B]">Janitor Work-Area Assignments</h2><p class="text-xs text-[#617067] m-0">Unassigned janitors default to On-Campus stations only. Off-Campus stations remain blocked unless explicitly assigned.</p></div>' +
-          '<button type="button" id="janitors-refresh-btn" class="h-9 px-3.5 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F3F7F4] text-xs font-semibold text-[#14532D]">Refresh</button>' +
+          '<div class="min-w-0"><h2 class="font-jakarta text-base sm:text-lg font-extrabold text-[#14231B]">Janitor Work-Area Assignments</h2><p class="text-xs text-[#617067] m-0">Unassigned janitors default to On-Campus stations only. Off-Campus stations remain blocked unless explicitly assigned.</p></div>' +
+          '<button type="button" id="janitors-refresh-btn" class="h-9 px-3.5 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F3F7F4] text-xs font-semibold text-[#14532D] shrink-0">Refresh</button>' +
         '</section>' +
         migrationBanner +
         (state.janitors.length === 0
           ? '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-10 text-center text-xs text-[#617067]">No JANITOR accounts found yet.</div>'
           : '<div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">' +
-              '<div class="lg:col-span-4 bg-white rounded-2xl border border-[#E5EAE4] p-4 space-y-2"><div class="text-xs font-bold text-[#14231B] pb-1 border-b border-[#EFF3EE]">Janitor Staff (' + state.janitors.length + ')</div>' + roster + '</div>' +
-              '<div class="lg:col-span-8 bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-4">' +
+              '<div class="lg:col-span-4 min-w-0 bg-white rounded-2xl border border-[#E5EAE4] overflow-hidden flex flex-col max-h-[540px]">' +
+                '<div class="sticky top-0 z-10 bg-white px-4 py-3 border-b border-[#EFF3EE] text-xs font-bold text-[#14231B]">Janitor Staff (' + state.janitors.length + ')</div>' +
+                '<div class="flex-1 min-h-0 overflow-y-auto p-3.5 pb-4 space-y-2">' + roster + '</div>' +
+              '</div>' +
+              '<div class="lg:col-span-8 min-w-0 bg-white rounded-2xl border border-[#E5EAE4] overflow-hidden flex flex-col">' +
                 (sel
-                  ? '<div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#EFF3EE]"><div><h3 class="font-jakarta text-sm sm:text-base font-bold text-[#14231B]">Work Area for ' + esc(sel.full_name) + '</h3><p class="text-xs text-[#617067] m-0">' + (state.janitorDraftCodes.length === 0 ? 'Unassigned mode: covers all On-Campus stations and blocks Off-Campus.' : 'Custom mode: strictly limited to ' + state.janitorDraftCodes.length + ' selected station(s).') + '</p></div><div class="flex flex-wrap gap-1.5"><button type="button" id="jan-sel-oncampus" class="rounded-full border border-[#DCE5DC] bg-[#F8FAF8] px-3 py-1 text-[11px] font-semibold text-[#14532D]">Select On-Campus</button><button type="button" id="jan-sel-all" class="rounded-full border border-[#DCE5DC] bg-[#F8FAF8] px-3 py-1 text-[11px] font-semibold text-[#14532D]">Select All</button><button type="button" id="jan-reset-def" class="rounded-full border border-[#E5EAE4] bg-white px-3 py-1 text-[11px] font-semibold text-[#617067]">Reset Default</button></div></div>' +
-                    '<div class="space-y-2"><div class="text-xs font-bold text-[#14532D]">On-Campus Stations (' + onCampus.length + ')</div>' + renderZoneBoxes(onCampus, 'border-[#14532D] bg-[#F3F8F4]') + '</div>' +
-                    '<div class="space-y-2 pt-2 border-t border-[#EFF3EE]"><div class="text-xs font-bold text-[#9A6310]">Off-Campus / External Stations (' + offCampus.length + ')</div>' + renderZoneBoxes(offCampus, 'border-[#C48419] bg-[#FFF8EB]') + '</div>' +
-                    '<div class="pt-3 border-t border-[#EFF3EE] flex justify-end"><button type="button" id="jan-save-btn" class="h-10 px-5 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold">Save Work Area</button></div>'
+                  ? '<div class="sticky top-0 z-10 bg-white px-5 py-4 border-b border-[#EFF3EE] space-y-3">' +
+                      '<div class="flex flex-wrap items-center justify-between gap-2">' +
+                        '<div class="min-w-0"><h3 class="font-jakarta text-sm sm:text-base font-bold text-[#14231B] truncate">Work Area for ' + esc(sel.full_name) + '</h3><p id="jan-mode-summary" class="text-xs text-[#617067] m-0">' + (state.janitorDraftCodes.length === 0 ? 'Unassigned mode: covers all On-Campus stations and blocks Off-Campus.' : 'Custom mode: strictly limited to ' + state.janitorDraftCodes.length + ' selected station(s).') + '</p></div>' +
+                        '<div class="flex flex-wrap gap-1.5 shrink-0"><button type="button" id="jan-sel-oncampus" class="rounded-full border border-[#DCE5DC] bg-[#F8FAF8] hover:bg-[#EEF5F0] px-3 py-1 text-[11px] font-semibold text-[#14532D] whitespace-nowrap">Select On-Campus</button><button type="button" id="jan-sel-all" class="rounded-full border border-[#DCE5DC] bg-[#F8FAF8] hover:bg-[#EEF5F0] px-3 py-1 text-[11px] font-semibold text-[#14532D] whitespace-nowrap">Select All</button><button type="button" id="jan-reset-def" class="rounded-full border border-[#E5EAE4] bg-white hover:bg-[#F7F8F4] px-3 py-1 text-[11px] font-semibold text-[#617067] whitespace-nowrap">Reset Default</button></div>' +
+                      '</div>' +
+                      '<input id="jan-station-search" type="search" value="' + esc(state.janitorStationSearch) + '" placeholder="Search stations to assign by name, code, or location..." aria-label="Search work area stations" class="w-full sm:w-80 h-9 px-3.5 rounded-full border border-[#DCE5DC] bg-[#F8FAF8] focus:bg-white text-xs text-[#202A25] focus:outline-none focus:border-[#14532D]" />' +
+                    '</div>' +
+                    '<div id="jan-stations-scroll" class="w-full max-h-[420px] overflow-y-auto overflow-x-auto px-5 py-3 pb-4 space-y-4">' +
+                      renderStaffStationSectionsHtml() +
+                    '</div>' +
+                    '<div class="px-5 py-3.5 border-t border-[#EFF3EE] bg-[#FAFBF9] flex flex-wrap items-center justify-between gap-2">' +
+                      '<span id="jan-selected-count" class="text-xs font-medium text-[#617067]">' + (state.janitorDraftCodes.length === 0 ? 'Using default On-Campus coverage' : (state.janitorDraftCodes.length + ' station(s) selected')) + '</span>' +
+                      '<button type="button" id="jan-save-btn" class="h-10 px-5 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold whitespace-nowrap">Save Work Area</button>' +
+                    '</div>'
                   : '') +
               '</div>' +
             '</div>') +
@@ -1231,8 +1351,8 @@ _DASHBOARD_JS = r"""
       '<section class="bg-white rounded-2xl border border-[#E5EAE4] px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">' +
         '<div><div class="flex flex-wrap items-center gap-2"><h2 class="font-jakarta text-base sm:text-lg font-extrabold text-[#14231B]">Student Sorting Behavior Analytics</h2><span class="rounded-full bg-[#F3F8F4] border border-[#D8E8DD] px-2.5 py-0.5 text-[11px] font-semibold text-[#14532D]">' + esc(scopeLabel) + '</span></div><p class="text-xs text-[#617067] mt-0.5 m-0">Evaluates student sorting accuracy, stream contamination, and mis-sorting habits from verified drop events.</p></div>' +
         '<div class="flex flex-wrap items-center gap-2.5">' +
-          '<div class="inline-flex items-center rounded-full bg-[#F4F7F4] border border-[#E2EAE2] p-1 gap-0.5">' + rangeBtns + '</div>' +
-          '<button type="button" id="beh-export-csv" class="h-9 px-3.5 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F3F7F4] text-xs font-semibold text-[#14532D]">Export CSV</button>' +
+          '<div class="inline-flex flex-wrap items-center rounded-full bg-[#F4F7F4] border border-[#E2EAE2] p-1 gap-0.5 max-w-full">' + rangeBtns + '</div>' +
+          '<button type="button" id="beh-export-csv" class="h-9 px-3.5 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F3F7F4] text-xs font-semibold text-[#14532D] whitespace-nowrap">Export CSV</button>' +
         '</div>' +
       '</section>';
 
@@ -1286,54 +1406,54 @@ _DASHBOARD_JS = r"""
     var errCount = allEvs.filter(function(e) { return e.is_correct_sort === false; }).length;
     var visEvs = state.behaviorEventFilter === 'errors' ? allEvs.filter(function(e) { return e.is_correct_sort === false; }) : allEvs;
 
-    var evRows = visEvs.slice(0, 15).map(function(ev) {
+    var evRows = visEvs.slice(0, 30).map(function(ev) {
       var conf = ev.confidence <= 1 ? Math.round(ev.confidence * 100) : Math.round(ev.confidence);
       var badge = ev.is_correct_sort === true
-        ? '<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#E9F4EC] text-[#14532D]">Correct Sort</span>'
+        ? '<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#E9F4EC] text-[#14532D] whitespace-nowrap">Correct Sort</span>'
         : (ev.is_correct_sort === false
-          ? '<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#FFF0EE] text-[#B93832]">Sorting Error</span>'
-          : '<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#F3F6F3] text-[#617067]">Recorded</span>');
-      return '<tr class="hover:bg-[#F4F8F5]/70"><td class="py-2.5 px-3 text-[#617067] tabular-nums">' + (ev.timestamp ? new Date(ev.timestamp).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—') + '</td><td class="py-2.5 px-3 font-mono font-semibold text-[#14231B]">' + esc(ev.station_id) + '</td><td class="py-2.5 px-3 font-medium">' + esc(fmtCat(ev.waste_category)) + '</td><td class="py-2.5 px-3 text-[#55655C]">' + esc(fmtCat(ev.dropped_in_bin)) + '</td><td class="py-2.5 px-3 font-semibold tabular-nums">' + conf + '%</td><td class="py-2.5 px-3">' + badge + '</td></tr>';
+          ? '<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#FFF0EE] text-[#B93832] whitespace-nowrap">Sorting Error</span>'
+          : '<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#F3F6F3] text-[#617067] whitespace-nowrap">Recorded</span>');
+      return '<tr class="hover:bg-[#F4F8F5]/70"><td class="py-2.5 px-3 text-[#617067] tabular-nums whitespace-nowrap">' + (ev.timestamp ? new Date(ev.timestamp).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—') + '</td><td class="py-2.5 px-3 font-mono font-semibold text-[#14231B] whitespace-nowrap">' + esc(ev.station_id) + '</td><td class="py-2.5 px-3 font-medium whitespace-nowrap">' + esc(fmtCat(ev.waste_category)) + '</td><td class="py-2.5 px-3 text-[#55655C] whitespace-nowrap">' + esc(fmtCat(ev.dropped_in_bin)) + '</td><td class="py-2.5 px-3 font-semibold tabular-nums whitespace-nowrap">' + conf + '%</td><td class="py-2.5 px-3 whitespace-nowrap">' + badge + '</td></tr>';
     }).join('');
 
     return (
-      '<div class="space-y-5">' +
+      '<div class="space-y-5 min-w-0">' +
         headerBar +
         '<section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">' +
-          '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-2"><span class="text-xs font-semibold text-[#5E6D64]">Student Sorting Accuracy</span><div class="flex items-baseline gap-2"><span class="font-jakarta text-2xl font-extrabold text-[#14231B] tabular-nums">' + accStr + '</span><span class="text-xs text-[#617067]">' + (d.evaluated_drops > 0 ? d.correct_sorts + '/' + d.evaluated_drops + ' correct' : 'no verified drops') + '</span></div><span class="inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold ' + contamCls + '">' + (d.contamination_rate_pct != null ? d.contamination_rate_pct.toFixed(1) + '% contamination' : 'Awaiting drops') + '</span></div>' +
-          '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-2"><span class="text-xs font-semibold text-[#5E6D64]">Clean Recyclables Diversion</span><div class="flex items-baseline gap-2"><span class="font-jakarta text-2xl font-extrabold text-[#14231B] tabular-nums">' + (d.clean_diversion_rate_pct || 0).toFixed(1) + '%</span><span class="text-xs text-[#617067]">' + (d.clean_recyclables_count || 0) + ' clean items</span></div><span class="inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-[#F3F8F4] text-[#14532D]">Est. ' + (d.estimated_diverted_mass_kg || 0).toFixed(2) + ' kg · ' + (d.estimated_co2e_saved_kg || 0).toFixed(2) + ' kg CO₂e</span></div>' +
-          '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-2"><span class="text-xs font-semibold text-[#5E6D64]">Total Verified Disposals</span><div class="flex items-baseline gap-2"><span class="font-jakarta text-2xl font-extrabold text-[#14231B] tabular-nums">' + (d.total_drops || 0).toLocaleString() + '</span><span class="text-xs text-[#617067]">' + esc((d.range_label || '').toLowerCase()) + '</span></div><span class="inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-[#F4F7F4] text-[#4B5B52]">' + (d.peak_hour_label ? 'Peak ' + esc(d.peak_hour_label) + ' (' + d.peak_hour_count + ')' : 'No peak activity yet') + '</span></div>' +
-          '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-2"><span class="text-xs font-semibold text-[#5E6D64]">AI Verification Reliability</span><div class="flex items-baseline gap-2"><span class="font-jakarta text-2xl font-extrabold text-[#14231B] tabular-nums">' + confStr + '</span><span class="text-xs text-[#617067]">avg confidence</span></div><span class="inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-[#FFF6E4] text-[#9A6310]">' + (d.high_confidence_errors || 0) + ' clear mistakes · ' + (d.low_confidence_drops || 0) + ' ambiguous</span></div>' +
+          '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-2 min-w-0"><span class="text-xs font-semibold text-[#5E6D64]">Student Sorting Accuracy</span><div class="flex items-baseline gap-2 flex-wrap"><span class="font-jakarta text-2xl font-extrabold text-[#14231B] tabular-nums">' + accStr + '</span><span class="text-xs text-[#617067]">' + (d.evaluated_drops > 0 ? d.correct_sorts + '/' + d.evaluated_drops + ' correct' : 'no verified drops') + '</span></div><span class="inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold ' + contamCls + '">' + (d.contamination_rate_pct != null ? d.contamination_rate_pct.toFixed(1) + '% contamination' : 'Awaiting drops') + '</span></div>' +
+          '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-2 min-w-0"><span class="text-xs font-semibold text-[#5E6D64]">Clean Recyclables Diversion</span><div class="flex items-baseline gap-2 flex-wrap"><span class="font-jakarta text-2xl font-extrabold text-[#14231B] tabular-nums">' + (d.clean_diversion_rate_pct || 0).toFixed(1) + '%</span><span class="text-xs text-[#617067]">' + (d.clean_recyclables_count || 0) + ' clean items</span></div><span class="inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-[#F3F8F4] text-[#14532D]">Est. ' + (d.estimated_diverted_mass_kg || 0).toFixed(2) + ' kg · ' + (d.estimated_co2e_saved_kg || 0).toFixed(2) + ' kg CO₂e</span></div>' +
+          '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-2 min-w-0"><span class="text-xs font-semibold text-[#5E6D64]">Total Verified Disposals</span><div class="flex items-baseline gap-2 flex-wrap"><span class="font-jakarta text-2xl font-extrabold text-[#14231B] tabular-nums">' + (d.total_drops || 0).toLocaleString() + '</span><span class="text-xs text-[#617067]">' + esc((d.range_label || '').toLowerCase()) + '</span></div><span class="inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-[#F4F7F4] text-[#4B5B52]">' + (d.peak_hour_label ? 'Peak ' + esc(d.peak_hour_label) + ' (' + d.peak_hour_count + ')' : 'No peak activity yet') + '</span></div>' +
+          '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-2 min-w-0"><span class="text-xs font-semibold text-[#5E6D64]">AI Verification Reliability</span><div class="flex items-baseline gap-2 flex-wrap"><span class="font-jakarta text-2xl font-extrabold text-[#14231B] tabular-nums">' + confStr + '</span><span class="text-xs text-[#617067]">avg confidence</span></div><span class="inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-[#FFF6E4] text-[#9A6310]">' + (d.high_confidence_errors || 0) + ' clear mistakes · ' + (d.low_confidence_drops || 0) + ' ambiguous</span></div>' +
         '</section>' +
         '<section class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">' +
-          '<div class="lg:col-span-7 bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-4">' +
+          '<div class="lg:col-span-7 min-w-0 bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-4">' +
             '<div><h3 class="font-jakarta text-sm sm:text-base font-bold text-[#14231B]">Student Mistake Matrix (AI Predicted vs. Actual Bin)</h3><p class="text-xs text-[#617067] m-0">Green diagonal = correct sorts. Highlighted off-diagonal cells show recurring student mistakes.</p></div>' +
-            '<div class="overflow-x-auto"><table class="w-full border-separate border-spacing-1.5 text-xs"><thead><tr><th class="text-left py-1.5 px-2 text-[11px] text-[#617067]">Predicted ↓ / Bin →</th><th class="text-center py-1.5 px-2 text-[11px]">Plastic</th><th class="text-center py-1.5 px-2 text-[11px]">Paper</th><th class="text-center py-1.5 px-2 text-[11px]">Metal</th><th class="text-center py-1.5 px-2 text-[11px]">General</th></tr></thead><tbody>' + matrixRows + '</tbody></table></div>' +
+            '<div class="w-full overflow-x-auto"><table class="w-full min-w-[440px] border-separate border-spacing-1.5 text-xs"><thead><tr><th class="text-left py-1.5 px-2 text-[11px] text-[#617067] whitespace-nowrap">Predicted ↓ / Bin →</th><th class="text-center py-1.5 px-2 text-[11px] whitespace-nowrap">Plastic</th><th class="text-center py-1.5 px-2 text-[11px] whitespace-nowrap">Paper</th><th class="text-center py-1.5 px-2 text-[11px] whitespace-nowrap">Metal</th><th class="text-center py-1.5 px-2 text-[11px] whitespace-nowrap">General</th></tr></thead><tbody>' + matrixRows + '</tbody></table></div>' +
             '<div class="pt-3 border-t border-[#EFF3EE] space-y-2"><span class="text-xs font-bold text-[#14231B]">Top Student Mis-Sorting Patterns</span>' + mistakesHtml + '</div>' +
           '</div>' +
-          '<div class="lg:col-span-5 bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-3.5">' +
+          '<div class="lg:col-span-5 min-w-0 bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-3.5">' +
             '<div><h3 class="font-jakarta text-sm sm:text-base font-bold text-[#14231B]">Stream Volume &amp; Accuracy</h3><p class="text-xs text-[#617067] m-0">Share of total volume and sorting accuracy per category.</p></div>' +
             streamsHtml +
           '</div>' +
         '</section>' +
-        '<section class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-4">' +
+        '<section class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-4 min-w-0">' +
           '<div class="flex flex-wrap items-center justify-between gap-2">' +
-            '<div><h3 class="font-jakarta text-sm sm:text-base font-bold text-[#14231B]">Verified Drop Events Audit Log</h3><p class="text-xs text-[#617067] m-0">Confirmed by AI waste classification and physical IR break-beam sensors.</p></div>' +
-            '<div class="inline-flex rounded-full bg-[#F4F7F4] border border-[#E2EAE2] p-1 gap-1">' +
-              '<button type="button" data-beh-evfilter="all" class="rounded-full px-3 py-1 text-xs font-semibold ' + (state.behaviorEventFilter === 'all' ? 'bg-[#14532D] text-white' : 'text-[#55655C]') + '">All (' + allEvs.length + ')</button>' +
-              '<button type="button" data-beh-evfilter="errors" class="rounded-full px-3 py-1 text-xs font-semibold ' + (state.behaviorEventFilter === 'errors' ? 'bg-[#C84F49] text-white' : 'text-[#55655C]') + '">Errors Only (' + errCount + ')</button>' +
+            '<div class="min-w-0"><h3 class="font-jakarta text-sm sm:text-base font-bold text-[#14231B]">Verified Drop Events Audit Log</h3><p class="text-xs text-[#617067] m-0">Confirmed by AI waste classification and physical IR break-beam sensors.</p></div>' +
+            '<div class="inline-flex rounded-full bg-[#F4F7F4] border border-[#E2EAE2] p-1 gap-1 shrink-0">' +
+              '<button type="button" data-beh-evfilter="all" class="rounded-full px-3 py-1 text-xs font-semibold whitespace-nowrap ' + (state.behaviorEventFilter === 'all' ? 'bg-[#14532D] text-white' : 'text-[#55655C]') + '">All (' + allEvs.length + ')</button>' +
+              '<button type="button" data-beh-evfilter="errors" class="rounded-full px-3 py-1 text-xs font-semibold whitespace-nowrap ' + (state.behaviorEventFilter === 'errors' ? 'bg-[#C84F49] text-white' : 'text-[#55655C]') + '">Errors Only (' + errCount + ')</button>' +
             '</div>' +
           '</div>' +
           (visEvs.length === 0
             ? '<div class="rounded-xl border border-dashed border-[#DCE5DC] py-8 text-center text-xs text-[#617067]">No matching drop events in this window.</div>'
-            : '<div class="overflow-x-auto"><table class="w-full text-left text-xs"><thead class="bg-[#F7F9F6] text-[#5E6D64] font-semibold border-y border-[#E5EAE4]"><tr><th class="py-2.5 px-3">Timestamp</th><th class="py-2.5 px-3">Station</th><th class="py-2.5 px-3">AI Classification</th><th class="py-2.5 px-3">Deposited Bin</th><th class="py-2.5 px-3">Confidence</th><th class="py-2.5 px-3">Evaluation</th></tr></thead><tbody class="divide-y divide-[#EEF2EE]">' + evRows + '</tbody></table></div>') +
+            : '<div class="w-full max-h-[420px] overflow-y-auto overflow-x-auto pb-3"><table class="w-full min-w-[660px] text-left text-xs border-collapse"><thead class="sticky top-0 z-10 bg-white text-[#5E6D64] font-semibold border-y border-[#E5EAE4] shadow-[0_1px_0_#E5EAE4]"><tr><th class="py-2.5 px-3 whitespace-nowrap">Timestamp</th><th class="py-2.5 px-3 whitespace-nowrap">Station</th><th class="py-2.5 px-3 whitespace-nowrap">AI Classification</th><th class="py-2.5 px-3 whitespace-nowrap">Deposited Bin</th><th class="py-2.5 px-3 whitespace-nowrap">Confidence</th><th class="py-2.5 px-3 whitespace-nowrap">Evaluation</th></tr></thead><tbody class="divide-y divide-[#EEF2EE]">' + evRows + '</tbody></table></div>') +
         '</section>' +
       '</div>'
     );
   }
 
   /* =====================================================================
-   * 6. DISPOSAL HISTORY TAB (AI Verified Waste Disposal Log)
+   * 6. DISPOSAL HISTORY TAB (AI Verified Waste Disposal Log — Bounded Scroll)
    * ===================================================================== */
   function renderDisposalHistory() {
     var evs = getScopedEvents();
@@ -1341,29 +1461,32 @@ _DASHBOARD_JS = r"""
       var conf = ev.confidence <= 1 ? Math.round(ev.confidence * 100) : Math.round(ev.confidence);
       var catDot = (CAT_META[ev.waste_category] && CAT_META[ev.waste_category].color) || '#65736A';
       var badge = ev.is_correct_sort === true
-        ? '<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#E9F3ED] text-[#176B45] border border-[#CDE3D5]">Correct Sort</span>'
+        ? '<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#E9F3ED] text-[#176B45] border border-[#CDE3D5] whitespace-nowrap">Correct Sort</span>'
         : (ev.is_correct_sort === false
-          ? '<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#FFF0EE] text-[#C84F49] border border-[#FADAD7]">Sorting Error</span>'
-          : '<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#EFF2EF] text-[#65736A] border border-[#E1E8E1]">Recorded</span>');
+          ? '<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#FFF0EE] text-[#C84F49] border border-[#FADAD7] whitespace-nowrap">Sorting Error</span>'
+          : '<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#EFF2EF] text-[#65736A] border border-[#E1E8E1] whitespace-nowrap">Recorded</span>');
       return '<tr class="hover:bg-[#E9F3ED]/30 transition-colors">' +
-        '<td class="py-3 px-4 font-mono text-[11px] text-[#65736A]"><span class="inline-flex items-center gap-1">' + (ICONS.clock || '') + fmtTimeFull(ev.timestamp) + '</span></td>' +
-        '<td class="py-3 px-4 font-mono font-semibold text-[#14231B]">' + esc(ev.station_id) + '</td>' +
-        '<td class="py-3 px-4"><span class="inline-flex items-center gap-1.5 font-medium"><span class="w-2 h-2 rounded-full" style="background:' + catDot + '"></span>' + esc(fmtCat(ev.waste_category)) + '</span></td>' +
-        '<td class="py-3 px-4 font-medium text-[#65736A]">' + esc(fmtCat(ev.dropped_in_bin)) + '</td>' +
-        '<td class="py-3 px-4 font-mono font-semibold">' + conf + '%</td>' +
-        '<td class="py-3 px-4">' + badge + '</td>' +
+        '<td class="py-2.5 px-3.5 font-mono text-[11px] text-[#65736A] whitespace-nowrap"><span class="inline-flex items-center gap-1 whitespace-nowrap">' + (ICONS.clock || '') + fmtTimeFull(ev.timestamp) + '</span></td>' +
+        '<td class="py-2.5 px-3.5 font-mono font-semibold text-[#14231B] whitespace-nowrap">' + esc(ev.station_id) + '</td>' +
+        '<td class="py-2.5 px-3.5 whitespace-nowrap"><span class="inline-flex items-center gap-1.5 font-medium whitespace-nowrap"><span class="w-2 h-2 rounded-full shrink-0" style="background:' + catDot + '"></span>' + esc(fmtCat(ev.waste_category)) + '</span></td>' +
+        '<td class="py-2.5 px-3.5 font-medium text-[#65736A] whitespace-nowrap">' + esc(fmtCat(ev.dropped_in_bin)) + '</td>' +
+        '<td class="py-2.5 px-3.5 font-mono font-semibold whitespace-nowrap">' + conf + '%</td>' +
+        '<td class="py-2.5 px-3.5 whitespace-nowrap">' + badge + '</td>' +
       '</tr>';
     }).join('');
 
     return (
-      '<section class="bg-white rounded-2xl border border-[#E5EAE4] shadow-[0_1px_3px_rgba(20,83,45,0.03)] overflow-hidden">' +
-        '<div class="px-5 py-4 border-b border-[#EDF1EC]">' +
-          '<h2 class="font-jakarta text-base font-bold text-[#14231B]">AI Verified Waste Disposal Log</h2>' +
-          '<p class="text-xs text-[#617067] m-0 mt-0.5">Ingested from AI inference backend and confirmed via physical IR break-beam sensor</p>' +
+      '<section class="bg-white rounded-2xl border border-[#E5EAE4] shadow-[0_1px_3px_rgba(20,83,45,0.03)] overflow-hidden min-w-0">' +
+        '<div class="px-5 py-4 border-b border-[#EDF1EC] flex flex-wrap items-center justify-between gap-2">' +
+          '<div class="min-w-0">' +
+            '<h2 class="font-jakarta text-base font-bold text-[#14231B]">AI Verified Waste Disposal Log</h2>' +
+            '<p class="text-xs text-[#617067] m-0 mt-0.5">Ingested from AI inference backend and confirmed via physical IR break-beam sensor</p>' +
+          '</div>' +
+          '<span class="text-[11px] font-semibold text-[#617067] tabular-nums whitespace-nowrap">' + evs.length + ' ' + (evs.length === 1 ? 'event' : 'events') + '</span>' +
         '</div>' +
         (evs.length === 0
           ? '<div class="p-10 text-center text-xs text-[#617067]">No waste drop events recorded today yet.</div>'
-          : '<div class="overflow-x-auto"><table class="w-full text-left text-xs"><thead class="bg-[#F7F8F4] text-[#65736A] uppercase tracking-wider text-[11px] border-b border-[#E1E8E1]"><tr><th class="py-2.5 px-4">Timestamp</th><th class="py-2.5 px-4">Station</th><th class="py-2.5 px-4">AI Prediction</th><th class="py-2.5 px-4">Deposited In</th><th class="py-2.5 px-4">Confidence</th><th class="py-2.5 px-4">Result</th></tr></thead><tbody class="divide-y divide-[#E1E8E1]">' + rows + '</tbody></table></div>') +
+          : '<div class="w-full max-h-[450px] overflow-y-auto overflow-x-auto pb-3"><table class="w-full min-w-[680px] text-left text-xs border-collapse"><thead class="sticky top-0 z-10 bg-white text-[#65736A] uppercase tracking-wider text-[11px] border-b border-[#E1E8E1] shadow-[0_1px_0_#E1E8E1]"><tr><th class="py-2.5 px-3.5 whitespace-nowrap">Timestamp</th><th class="py-2.5 px-3.5 whitespace-nowrap">Station</th><th class="py-2.5 px-3.5 whitespace-nowrap">AI Prediction</th><th class="py-2.5 px-3.5 whitespace-nowrap">Deposited In</th><th class="py-2.5 px-3.5 whitespace-nowrap">Confidence</th><th class="py-2.5 px-3.5 whitespace-nowrap">Result</th></tr></thead><tbody class="divide-y divide-[#E1E8E1]">' + rows + '</tbody></table></div>') +
       '</section>'
     );
   }
@@ -1521,16 +1644,24 @@ _DASHBOARD_JS = r"""
       var areasHtml = (fl.disposal_areas || []).map(function(ar, ai) {
         var binsHtml = (ar.bins || []).map(function(bn, bi) {
           var moveSel = areaOpts.length > 1
-            ? '<select data-move-bin="' + fi + '|' + ai + '|' + bi + '" title="Move bin to another area" class="h-8 max-w-[170px] px-2 rounded-lg border border-[#D1D5DB] bg-white text-[11px]">' +
-                areaOpts.map(function(o) { return '<option value="' + esc(o.key) + '"' + (o.key === ar.clientKey ? ' selected' : '') + '>' + esc(o.label) + '</option>'; }).join('') +
-              '</select>'
+            ? wrapSelect(
+                '<select data-move-bin="' + fi + '|' + ai + '|' + bi + '" title="Move bin to another area" class="ss-select appearance-none h-8 max-w-[180px] pl-2.5 pr-8 rounded-lg border border-[#D1D5DB] bg-white text-[11px] truncate cursor-pointer">' +
+                  areaOpts.map(function(o) { return '<option value="' + esc(o.key) + '"' + (o.key === ar.clientKey ? ' selected' : '') + '>' + esc(o.label) + '</option>'; }).join('') +
+                '</select>',
+                'inline-block',
+                true
+              )
             : '';
           return '<div class="flex flex-wrap items-center gap-2 p-2 rounded-lg border border-[#E5EAE4] bg-white">' +
-            '<select data-bin-cat="' + fi + '|' + ai + '|' + bi + '" class="h-8 px-2 rounded-lg border border-[#D1D5DB] bg-white text-xs">' +
-              state.wasteCategories.map(function(c) {
-                return '<option value="' + esc(c.category_id) + '"' + (c.category_id === bn.category_id ? ' selected' : '') + '>' + esc(c.category_name) + '</option>';
-              }).join('') +
-            '</select>' +
+            wrapSelect(
+              '<select data-bin-cat="' + fi + '|' + ai + '|' + bi + '" class="ss-select appearance-none h-8 pl-2.5 pr-8 rounded-lg border border-[#D1D5DB] bg-white text-xs cursor-pointer">' +
+                state.wasteCategories.map(function(c) {
+                  return '<option value="' + esc(c.category_id) + '"' + (c.category_id === bn.category_id ? ' selected' : '') + '>' + esc(c.category_name) + '</option>';
+                }).join('') +
+              '</select>',
+              'inline-block',
+              true
+            ) +
             '<input type="number" min="1" data-bin-cap="' + fi + '|' + ai + '|' + bi + '" value="' + esc(bn.capacity_liters || '60') + '" class="w-20 h-8 px-2 rounded-lg border border-[#D1D5DB] text-xs" />' +
             '<span class="text-[11px] text-[#617067]">L</span>' +
             '<label class="inline-flex items-center gap-1 text-[11px] font-medium"><input type="checkbox" data-bin-act="' + fi + '|' + ai + '|' + bi + '"' + (bn.is_active ? ' checked' : '') + ' class="h-3.5 w-3.5 accent-[#14532D]" /> Active</label>' +
@@ -1542,8 +1673,8 @@ _DASHBOARD_JS = r"""
 
         return '<div class="rounded-xl border border-[#DCE5DC] bg-[#FAFBF9] p-3 space-y-2.5">' +
           '<div class="flex flex-wrap items-center gap-2">' +
-            '<input type="text" data-area-name="' + fi + '|' + ai + '" value="' + esc(ar.area_name) + '" placeholder="Disposal Area Name *" class="flex-1 min-w-[150px] h-8 px-2.5 rounded-lg border border-[#D1D5DB] bg-white text-xs font-semibold" />' +
-            '<input type="text" data-area-desc="' + fi + '|' + ai + '" value="' + esc(ar.description || '') + '" placeholder="Area description (optional)" class="flex-1 min-w-[150px] h-8 px-2.5 rounded-lg border border-[#D1D5DB] bg-white text-xs" />' +
+            '<input type="text" data-area-name="' + fi + '|' + ai + '" value="' + esc(ar.area_name) + '" placeholder="Disposal Area Name *" class="w-full sm:flex-1 min-w-0 h-8 px-2.5 rounded-lg border border-[#D1D5DB] bg-white text-xs font-semibold" />' +
+            '<input type="text" data-area-desc="' + fi + '|' + ai + '" value="' + esc(ar.description || '') + '" placeholder="Area description (optional)" class="w-full sm:flex-1 min-w-0 h-8 px-2.5 rounded-lg border border-[#D1D5DB] bg-white text-xs" />' +
             '<label class="inline-flex items-center gap-1 text-[11px] font-medium"><input type="checkbox" data-area-act="' + fi + '|' + ai + '"' + (ar.is_active ? ' checked' : '') + ' class="h-3.5 w-3.5 accent-[#14532D]" /> Active</label>' +
             (!ar.area_id ? '<button type="button" data-del-area="' + fi + '|' + ai + '" class="text-[11px] font-semibold text-[#C84F49]">Remove</button>' : '') +
           '</div>' +
@@ -1578,7 +1709,13 @@ _DASHBOARD_JS = r"""
               '<div><label class="block font-semibold mb-1">Station Code *</label><input id="st-f-code" required ' + (state.stationModalMode === 'edit' ? 'disabled' : '') + ' value="' + esc(f.station_code) + '" placeholder="e.g. ST-DELTA-1F" class="w-full h-9 px-3 rounded-xl border border-[#D1D5DB] disabled:bg-[#F3F4F6]" /></div>' +
               '<div><label class="block font-semibold mb-1">Station Name *</label><input id="st-f-name" required value="' + esc(f.station_name) + '" placeholder="Delta Building 1F" class="w-full h-9 px-3 rounded-xl border border-[#D1D5DB]" /></div>' +
               '<div><label class="block font-semibold mb-1">Location Name *</label><input id="st-f-loc" required value="' + esc(f.location_name) + '" placeholder="Main Lobby" class="w-full h-9 px-3 rounded-xl border border-[#D1D5DB]" /></div>' +
-              '<div><label class="block font-semibold mb-1">Campus Area Zone *</label><select id="st-f-zone" class="w-full h-9 px-3 rounded-xl border border-[#D1D5DB] bg-white"><option value="ON_CAMPUS"' + (f.campus_zone !== 'OFF_CAMPUS' ? ' selected' : '') + '>On-Campus (Default Janitor Coverage)</option><option value="OFF_CAMPUS"' + (f.campus_zone === 'OFF_CAMPUS' ? ' selected' : '') + '>Off-Campus (Requires Explicit Assignment)</option></select></div>' +
+              '<div class="min-w-0"><label class="block font-semibold mb-1">Campus Area Zone *</label>' +
+                wrapSelect(
+                  '<select id="st-f-zone" class="ss-select appearance-none w-full h-9 pl-3.5 pr-9 rounded-xl border border-[#D1D5DB] bg-white focus:outline-none focus:ring-2 focus:ring-[#14532D]/15 focus:border-[#14532D] truncate cursor-pointer"><option value="ON_CAMPUS"' + (f.campus_zone !== 'OFF_CAMPUS' ? ' selected' : '') + '>On-Campus (Default Janitor Coverage)</option><option value="OFF_CAMPUS"' + (f.campus_zone === 'OFF_CAMPUS' ? ' selected' : '') + '>Off-Campus (Requires Explicit Assignment)</option></select>',
+                  'w-full',
+                  false
+                ) +
+              '</div>' +
               '<div><label class="block font-semibold mb-1">Latitude</label><input id="st-f-lat" value="' + esc(f.latitude) + '" placeholder="24.7961" class="w-full h-9 px-3 rounded-xl border border-[#D1D5DB]" /></div>' +
               '<div><label class="block font-semibold mb-1">Longitude</label><input id="st-f-lng" value="' + esc(f.longitude) + '" placeholder="120.9967" class="w-full h-9 px-3 rounded-xl border border-[#D1D5DB]" /></div>' +
             '</div>' +
@@ -1888,7 +2025,7 @@ _DASHBOARD_JS = r"""
             '</div>' +
             (state.provisionError ? '<div class="p-3 rounded-xl bg-[#FFF0EE] border border-[#FADAD7] text-[#C84F49]">' + esc(state.provisionError) + '</div>' : '') +
             '<div><label class="block font-semibold mb-1">Station Name</label><input id="prov-name" required value="' + esc(state.provisionName) + '" class="w-full h-9 px-3 rounded-xl border border-[#DCE5DC]" /></div>' +
-            '<div class="grid grid-cols-2 gap-3">' +
+            '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
               '<div><label class="block font-semibold mb-1">Latitude</label><input id="prov-lat" required value="' + esc(state.provisionLat) + '" placeholder="24.7956" class="w-full h-9 px-3 rounded-xl border border-[#DCE5DC] font-mono" /></div>' +
               '<div><label class="block font-semibold mb-1">Longitude</label><input id="prov-lng" required value="' + esc(state.provisionLng) + '" placeholder="120.9923" class="w-full h-9 px-3 rounded-xl border border-[#DCE5DC] font-mono" /></div>' +
             '</div>' +
@@ -2283,6 +2420,25 @@ _DASHBOARD_JS = r"""
     });
     bindRegistryEditButtons(root);
 
+    // Hardware Controllers search & filter pills
+    var hwSearchEl = document.getElementById('hw-search');
+    if (hwSearchEl) {
+      hwSearchEl.oninput = function() {
+        state.hwSearch = hwSearchEl.value || '';
+        var filteredHw = getFilteredHardwareStations();
+        var hwBody = document.getElementById('hw-table-body');
+        var hwCount = document.getElementById('hw-count');
+        if (hwBody) hwBody.innerHTML = renderHardwareTableRows(filteredHw);
+        if (hwCount) hwCount.textContent = 'Showing ' + filteredHw.length + ' of ' + state.stations.length + ' units';
+      };
+    }
+    root.querySelectorAll('[data-hw-filter]').forEach(function(btn) {
+      btn.onclick = function() {
+        state.hwFilter = btn.getAttribute('data-hw-filter') || 'all';
+        renderMainView();
+      };
+    });
+
     // ToF Simulator (inside Station Management)
     var simBinSel = document.getElementById('diag-sim-bin');
     if (simBinSel) simBinSel.onchange = function() { state.simBinId = simBinSel.value; };
@@ -2336,6 +2492,25 @@ _DASHBOARD_JS = r"""
     }
 
     // Staff Areas events
+    function bindJanitorStationCheckboxes(container) {
+      if (!container) return;
+      container.querySelectorAll('[data-janitor-station]').forEach(function(cb) {
+        cb.onchange = function() {
+          var code = cb.getAttribute('data-janitor-station');
+          if (cb.checked) {
+            if (state.janitorDraftCodes.indexOf(code) === -1) state.janitorDraftCodes.push(code);
+          } else {
+            state.janitorDraftCodes = state.janitorDraftCodes.filter(function(c) { return c !== code; });
+          }
+          state.janitorDraftCodes.sort();
+          var cntEl = document.getElementById('jan-selected-count');
+          var modeEl = document.getElementById('jan-mode-summary');
+          if (cntEl) cntEl.textContent = state.janitorDraftCodes.length === 0 ? 'Using default On-Campus coverage' : (state.janitorDraftCodes.length + ' station(s) selected');
+          if (modeEl) modeEl.textContent = state.janitorDraftCodes.length === 0 ? 'Unassigned mode: covers all On-Campus stations and blocks Off-Campus.' : ('Custom mode: strictly limited to ' + state.janitorDraftCodes.length + ' selected station(s).');
+        };
+      });
+    }
+
     var janRef = document.getElementById('janitors-refresh-btn');
     if (janRef) janRef.onclick = function() { loadJanitors(); };
     root.querySelectorAll('[data-select-janitor]').forEach(function(btn) {
@@ -2347,17 +2522,18 @@ _DASHBOARD_JS = r"""
         renderMainView();
       };
     });
-    root.querySelectorAll('[data-janitor-station]').forEach(function(cb) {
-      cb.onchange = function() {
-        var code = cb.getAttribute('data-janitor-station');
-        if (cb.checked) {
-          if (state.janitorDraftCodes.indexOf(code) === -1) state.janitorDraftCodes.push(code);
-        } else {
-          state.janitorDraftCodes = state.janitorDraftCodes.filter(function(c) { return c !== code; });
+    var janSearchEl = document.getElementById('jan-station-search');
+    if (janSearchEl) {
+      janSearchEl.oninput = function() {
+        state.janitorStationSearch = janSearchEl.value || '';
+        var scrollBox = document.getElementById('jan-stations-scroll');
+        if (scrollBox) {
+          scrollBox.innerHTML = renderStaffStationSectionsHtml();
+          bindJanitorStationCheckboxes(scrollBox);
         }
-        state.janitorDraftCodes.sort();
       };
-    });
+    }
+    bindJanitorStationCheckboxes(root);
     var jOn = document.getElementById('jan-sel-oncampus');
     if (jOn) jOn.onclick = function() {
       state.janitorDraftCodes = state.janitorStations.filter(function(s) { return s.campus_zone !== 'OFF_CAMPUS'; }).map(function(s) { return s.station_code; }).sort();

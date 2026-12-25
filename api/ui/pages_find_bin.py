@@ -658,13 +658,20 @@ def render_find_bin_page(
                         '<input id="locator-available-only" type="checkbox" class="h-4 w-4 rounded border-[#CBD5CD] accent-[#14532D]">'
                         "<span>Available only</span></label>"
                     ),
-                    select(
-                        option("Best match", value="recommended"),
-                        option("Nearest", value="distance"),
-                        option("Most available", value="availability"),
-                        id="locator-sort",
-                        aria_label="Sort stations",
-                        class_="h-10 px-3 rounded-full border border-[#DCE5DC] bg-white text-xs font-semibold text-[#202A25] focus:outline-none focus:border-[#14532D]",
+                    div(
+                        select(
+                            option("Best match", value="recommended"),
+                            option("Nearest", value="distance"),
+                            option("Most available", value="availability"),
+                            id="locator-sort",
+                            aria_label="Sort stations",
+                            class_="ss-select appearance-none h-10 pl-4 pr-10 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F8FAF8] text-xs font-semibold text-[#202A25] focus:outline-none focus:ring-2 focus:ring-[#14532D]/15 focus:border-[#14532D] cursor-pointer transition-colors",
+                        ),
+                        icons.chevron_down(
+                            15,
+                            "pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[#5E6D64] w-4 h-4",
+                        ),
+                        class_="relative shrink-0",
                     ),
                     span(
                         f"{len(normalized)} stations",
@@ -699,7 +706,7 @@ def render_find_bin_page(
                 ),
                 div(
                     id="locator-station-list",
-                    class_="flex-1 min-h-0 space-y-3 lg:overflow-y-auto pt-3 pb-7 px-1.5 sm:px-2 scroll-pt-3 scroll-pb-7",
+                    class_="flex-1 min-h-0 space-y-3 max-h-[560px] lg:max-h-none overflow-y-auto pt-3 pb-7 px-1.5 sm:px-2 scroll-pt-3 scroll-pb-7 scrollbar-none",
                 ),
                 div(
                     aria_hidden="true",

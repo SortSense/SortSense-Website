@@ -222,7 +222,7 @@ def render_login_page(
     return html_doc(
         head(
             meta(charset="utf-8"),
-            meta(name="viewport", content="width=device-width, initial-scale=1"),
+            meta(name="viewport", content="width=device-width, initial-scale=1.0"),
             title("Staff Portal Sign In — SortSense"),
             meta(name="description", content="Sign in to the SortSense Campus Operations Console."),
             link(rel="icon", href="/icon.svg", type="image/svg+xml"),

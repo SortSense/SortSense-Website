@@ -401,7 +401,7 @@ def render_home_walkthrough(
                 hx_target="#home-walkthrough-shell",
                 hx_swap="outerHTML",
                 class_=(
-                    "flex-1 flex items-center gap-4 w-full text-left rounded-2xl border px-5 py-5 bg-white transition-all "
+                    "flex-1 flex items-center gap-3 sm:gap-4 w-full text-left rounded-2xl border px-4 py-4 sm:px-5 sm:py-5 bg-white transition-all "
                     + (
                         "border-[#14532D] shadow-[0_8px_24px_rgba(20,83,45,0.09)] ring-1 ring-[#14532D]/10"
                         if is_active
@@ -522,7 +522,7 @@ def render_home_category_showcase(selected_slug: str = "plastic") -> Node:
                     class_="rounded-2xl bg-white p-2.5 border shadow-sm space-y-2.5",
                     style=f"border-color: {media['border_tint']}",
                 ),
-                class_="md:col-span-5",
+                class_="md:col-span-5 min-w-0",
             ),
             div(
                 div(
@@ -590,18 +590,18 @@ def render_home_category_showcase(selected_slug: str = "plastic") -> Node:
                     ),
                     class_="flex flex-wrap items-center gap-2.5 pt-1",
                 ),
-                class_="md:col-span-7 space-y-3.5",
+                class_="md:col-span-7 min-w-0 space-y-3.5",
             ),
-            class_="p-6 sm:p-7 grid grid-cols-1 md:grid-cols-12 gap-6 items-center h-full animate-fade-in",
+            class_="p-5 sm:p-7 grid grid-cols-1 md:grid-cols-12 gap-6 items-center h-full animate-fade-in",
         ),
-        class_="lg:col-span-8 relative",
+        class_="lg:col-span-8 min-w-0 relative",
         style=f"background-color: {media['tint_bg']}",
     )
 
     return div(
         div(
             *tab_buttons,
-            class_="lg:col-span-4 flex flex-col divide-y divide-[#E7EDE7] border-b lg:border-b-0 lg:border-r border-[#E1E8E1] bg-[#FAFBF9]",
+            class_="lg:col-span-4 min-w-0 flex flex-col divide-y divide-[#E7EDE7] border-b lg:border-b-0 lg:border-r border-[#E1E8E1] bg-[#FAFBF9]",
             role="tablist",
             aria_label="Waste category options",
         ),

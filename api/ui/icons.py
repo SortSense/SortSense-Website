@@ -221,6 +221,10 @@ def chevron_right(size: int = 16, class_: str = "") -> RawHTML:
     return _svg('<path d="m9 18 6-6-6-6"/>', size, class_)
 
 
+def chevron_down(size: int = 16, class_: str = "") -> RawHTML:
+    return _svg('<path d="m6 9 6 6 6-6"/>', size, class_)
+
+
 def layout_dashboard(size: int = 14, class_: str = "") -> RawHTML:
     return _svg(
         '<rect width="7" height="9" x="3" y="3" rx="1"/>'

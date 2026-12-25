@@ -55,11 +55,58 @@ SHARED_SSR_CSS = """
   --red-soft: #fff0ee;
   --gray-soft: #eff2ef;
 }
-* { box-sizing: border-box; }
+* {
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(20, 83, 45, 0.22) transparent;
+}
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background-color: rgba(20, 83, 45, 0.22);
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(20, 83, 45, 0.40);
+}
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.ss-select {
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  background-image: none;
+}
+.ss-select::-ms-expand {
+  display: none;
+}
 html {
   margin: 0;
   padding: 0;
   width: 100%;
+  max-width: 100%;
   scroll-behavior: smooth;
   scroll-padding-top: 96px;
   overflow-x: clip;
@@ -68,6 +115,7 @@ body {
   margin: 0;
   padding: 0;
   width: 100%;
+  max-width: 100%;
   min-height: 100vh;
   overflow-x: clip;
   background: var(--canvas);
@@ -119,11 +167,11 @@ img, svg { max-width: 100%; }
 .logo-reversed { color: var(--lime); }
 .logo-reversed .logo-word { color: #ffffff; }
 .logo-reversed .logo-word b { color: var(--lime); }
-.site-nav { display: flex; align-items: center; gap: 32px; }
+.site-nav { display: flex; align-items: center; gap: 18px; }
 .site-nav > a { color: var(--muted); font-size: 14px; font-weight: 600; text-decoration: none; transition: color .2s ease; white-space: nowrap; }
 .site-nav > a:hover, .site-nav > a.active { color: var(--forest); }
-@media (min-width: 768px) {
-  .site-nav { position: absolute; left: 50%; transform: translateX(-50%); }
+@media (min-width: 1024px) {
+  .site-nav { position: absolute; left: 50%; transform: translateX(-50%); gap: 32px; }
 }
 @media (max-width: 767px) {
   .site-header-wrapper, .site-header, .site-header.header-docked.is-scrolled { height: 68px; }
@@ -425,7 +473,7 @@ def render_public_header(
                 class_="avatar-dropdown-panel absolute right-0 top-full pt-2 z-50",
             ),
             id="ssr-avatar-menu",
-            class_="avatar-menu-container relative hidden md:inline-flex",
+            class_="avatar-menu-container relative hidden md:inline-flex items-center",
         )
     else:
         mobile_staff_actions = div(
@@ -524,7 +572,7 @@ def render_page_shell(
     """Wrap page content in the complete SortSense HTML5 document."""
     head_children = [
         meta(charset="utf-8"),
-        meta(name="viewport", content="width=device-width, initial-scale=1"),
+        meta(name="viewport", content="width=device-width, initial-scale=1.0"),
         title(page_title),
         meta(name="description", content=description),
         link(rel="icon", href="/icon.svg", type="image/svg+xml"),

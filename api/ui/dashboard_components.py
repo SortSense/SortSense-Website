@@ -207,6 +207,12 @@ def get_dashboard_inline_icons() -> Dict[str, str]:
             'class="shrink-0" aria-hidden="true">'
             '<path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg>'
         ),
+        "chevron_down": (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" '
+            'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" '
+            'class="w-4 h-4 shrink-0" aria-hidden="true">'
+            '<path d="m6 9 6 6 6-6"/></svg>'
+        ),
     }
 
 
@@ -240,7 +246,7 @@ def build_console_header_section(
                 data_dash_tab=tab_id,
                 aria_selected="true" if tab_id == "overview" else "false",
                 class_=(
-                    "inline-flex items-center gap-1.5 rounded-full min-h-[38px] px-3.5 py-1.5 text-xs font-semibold transition-colors "
+                    "inline-flex items-center gap-1.5 rounded-full min-h-[38px] px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap "
                     + (
                         "bg-[#14532D] text-white shadow-sm"
                         if tab_id == "overview"
@@ -288,11 +294,18 @@ def build_console_header_section(
                 class_="space-y-1.5 min-w-0",
             ),
             div(
-                select(
-                    option("All Stations (0)" if is_admin else "My Work Area (0)", value="all"),
-                    id="dash-station-filter",
-                    aria_label="Filter by station",
-                    class_="w-full sm:w-auto max-w-full h-10 px-3.5 rounded-full border border-[#DCE5DC] bg-[#F8F9F6] hover:bg-white text-xs font-semibold text-[#1A2620] focus:outline-none focus:border-[#14532D]",
+                div(
+                    select(
+                        option("All Stations (0)" if is_admin else "My Work Area (0)", value="all"),
+                        id="dash-station-filter",
+                        aria_label="Filter by station",
+                        class_="ss-select appearance-none w-full h-10 pl-4 pr-10 rounded-full border border-[#DCE5DC] bg-[#F8F9F6] hover:bg-white text-xs font-semibold text-[#1A2620] focus:outline-none focus:ring-2 focus:ring-[#14532D]/15 focus:border-[#14532D] truncate cursor-pointer transition-colors",
+                    ),
+                    icons.chevron_down(
+                        15,
+                        "pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[#5E6D64] w-4 h-4",
+                    ),
+                    class_="relative w-full sm:w-64 lg:w-72 max-w-full min-w-0",
                 ),
                 button(
                     span(icons.refresh_cw(14), id="dash-refresh-icon", class_="inline-flex"),
@@ -301,7 +314,7 @@ def build_console_header_section(
                     type="button",
                     class_="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F3F7F4] text-xs font-semibold text-[#14532D] transition-colors shrink-0",
                 ),
-                class_="flex flex-wrap items-center gap-2.5 w-full lg:w-auto lg:shrink-0",
+                class_="flex flex-wrap items-center gap-2.5 w-full lg:w-auto lg:shrink-0 min-w-0",
             ),
             class_="flex flex-col lg:flex-row lg:items-center justify-between gap-4",
         ),
