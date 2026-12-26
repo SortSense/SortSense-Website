@@ -2287,6 +2287,201 @@ class DatabaseManager:
         )
         return updated or {"station_uuid": station_uuid, "station_code": station_code}
 
+    def delete_admin_station(
+        self,
+        station_code: str,
+        *,
+        force: bool = False,
+        client: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """
+        Permanently delete a station and its Floors -> Disposal Areas -> Bins hierarchy
+        under ADMIN JWT.
+
+        Safety guard:
+        - When `force=False` (default), checks whether historical drop events, emptying logs,
+          sensor readings, sensors, or hardware devices reference this station. If any exist,
+          raises ConflictError so the UI can warn the admin and offer Deactivate vs Force Delete.
+        - When `force=True`, deletes dependent records in strict reverse FK order
+          (respecting ON DELETE RESTRICT constraints) and cleans up the orphaned location row.
+        """
+        clean_code = (station_code or "").strip()
+        if not clean_code:
+            raise ValidationError("Station code is required.")
+
+        if self.use_fixtures:
+            if clean_code not in self.stations:
+                raise RecordNotFoundError(f"Station '{clean_code}' not found.")
+            st_obj = self.stations[clean_code]
+            related_events = [e for e in self.waste_events if e.get("station_id") == clean_code]
+            if related_events and not force:
+                raise ConflictError(
+                    f"Station '{clean_code}' has existing history ({len(related_events)} drop event(s)). "
+                    "Deactivate it to preserve analytics, or confirm force delete to remove permanently."
+                )
+            self.stations.pop(clean_code, None)
+            if related_events:
+                self.waste_events = [e for e in self.waste_events if e.get("station_id") != clean_code]
+            return {
+                "status": "deleted",
+                "station_code": clean_code,
+                "station_name": st_obj.name,
+                "forced": bool(force),
+                "deleted_counts": {
+                    "drop_events": len(related_events),
+                    "bin_emptying_events": 0,
+                    "sensor_readings": 0,
+                    "sensors": 0,
+                    "devices": 0,
+                    "bins": 4,
+                    "disposal_areas": 1,
+                    "floors": 1,
+                },
+            }
+
+        if not client:
+            raise AuthenticationError("ADMIN authentication required.")
+
+        try:
+            st_res = (
+                client.table("stations")
+                .select("station_id, station_code, station_name, location_id")
+                .eq("station_code", clean_code)
+                .execute()
+            )
+        except Exception as exc:
+            msg = str(exc)
+            if "42501" in msg or "permission denied" in msg.lower():
+                raise AuthorizationError(f"Permission denied reading station: {exc}") from exc
+            raise DatabaseUnavailableError(f"Failed to fetch station '{clean_code}': {exc}") from exc
+
+        if not st_res.data:
+            raise RecordNotFoundError(f"Station '{clean_code}' not found.")
+
+        st_row = st_res.data[0]
+        station_uuid = str(st_row["station_id"])
+        station_name = str(st_row.get("station_name") or clean_code)
+        location_id = st_row.get("location_id")
+
+        try:
+            bins_res = client.table("bins").select("bin_id").eq("station_id", station_uuid).execute()
+            bin_ids = [str(r["bin_id"]) for r in (bins_res.data or []) if r.get("bin_id")]
+
+            floors_res = client.table("floors").select("floor_id").eq("station_id", station_uuid).execute()
+            floor_ids = [str(r["floor_id"]) for r in (floors_res.data or []) if r.get("floor_id")]
+
+            area_ids: List[str] = []
+            if floor_ids:
+                areas_res = client.table("disposal_areas").select("area_id").in_("floor_id", floor_ids).execute()
+                area_ids = [str(r["area_id"]) for r in (areas_res.data or []) if r.get("area_id")]
+
+            devices_res = client.table("devices").select("device_id").eq("station_id", station_uuid).execute()
+            device_ids = [str(r["device_id"]) for r in (devices_res.data or []) if r.get("device_id")]
+
+            sensor_ids: List[str] = []
+            if bin_ids:
+                sensors_res = client.table("sensors").select("sensor_id").in_("bin_id", bin_ids).execute()
+                sensor_ids = [str(r["sensor_id"]) for r in (sensors_res.data or []) if r.get("sensor_id")]
+
+            drop_event_ids: set[str] = set()
+            if bin_ids:
+                de_bin = client.table("drop_events").select("event_id").in_("actual_bin_id", bin_ids).execute()
+                drop_event_ids.update(str(r["event_id"]) for r in (de_bin.data or []) if r.get("event_id"))
+            if sensor_ids:
+                de_sen = client.table("drop_events").select("event_id").in_("trigger_sensor_id", sensor_ids).execute()
+                drop_event_ids.update(str(r["event_id"]) for r in (de_sen.data or []) if r.get("event_id"))
+
+            emptying_count = 0
+            if bin_ids:
+                emp_res = client.table("bin_emptying_events").select("emptying_id").in_("bin_id", bin_ids).execute()
+                emptying_count = len(emp_res.data or [])
+
+            reading_count = 0
+            if sensor_ids:
+                rd_res = client.table("sensor_readings").select("reading_id").in_("sensor_id", sensor_ids).execute()
+                reading_count = len(rd_res.data or [])
+        except Exception as exc:
+            msg = str(exc)
+            if "42501" in msg or "permission denied" in msg.lower():
+                raise AuthorizationError(f"Permission denied inspecting station dependencies: {exc}") from exc
+            raise DatabaseUnavailableError(f"Failed to inspect dependencies for station '{clean_code}': {exc}") from exc
+
+        history_parts: List[str] = []
+        if drop_event_ids:
+            history_parts.append(f"{len(drop_event_ids)} drop event(s)")
+        if emptying_count:
+            history_parts.append(f"{emptying_count} emptying log(s)")
+        if reading_count:
+            history_parts.append(f"{reading_count} sensor reading(s)")
+        if sensor_ids:
+            history_parts.append(f"{len(sensor_ids)} registered sensor(s)")
+        if device_ids:
+            history_parts.append(f"{len(device_ids)} registered device(s)")
+
+        if history_parts and not force:
+            raise ConflictError(
+                f"Station '{clean_code}' has existing records ({', '.join(history_parts)}). "
+                "Deactivate it instead to preserve analytics, or confirm Force Delete to permanently remove everything."
+            )
+
+        try:
+            # Strict reverse FK dependency order (all child FKs use ON DELETE RESTRICT except janitor_station_assignments)
+            if sensor_ids:
+                client.table("sensor_readings").delete().in_("sensor_id", sensor_ids).execute()
+                client.table("drop_events").delete().in_("trigger_sensor_id", sensor_ids).execute()
+            if bin_ids:
+                client.table("drop_events").delete().in_("actual_bin_id", bin_ids).execute()
+                client.table("bin_emptying_events").delete().in_("bin_id", bin_ids).execute()
+                client.table("bin_status").delete().in_("bin_id", bin_ids).execute()
+            if sensor_ids:
+                client.table("sensors").delete().in_("sensor_id", sensor_ids).execute()
+            if device_ids:
+                client.table("devices").delete().in_("device_id", device_ids).execute()
+            if bin_ids:
+                client.table("bins").delete().in_("bin_id", bin_ids).execute()
+            if area_ids:
+                client.table("disposal_areas").delete().in_("area_id", area_ids).execute()
+            if floor_ids:
+                client.table("floors").delete().in_("floor_id", floor_ids).execute()
+
+            # Deleting station cascades janitor_station_assignments automatically
+            client.table("stations").delete().eq("station_id", station_uuid).execute()
+
+            # Clean up location row only if no other station references it
+            if location_id:
+                rem = client.table("stations").select("station_id").eq("location_id", location_id).execute()
+                if not (rem.data or []):
+                    try:
+                        client.table("locations").delete().eq("location_id", location_id).execute()
+                    except Exception:
+                        pass
+        except Exception as exc:
+            msg = str(exc)
+            if "42501" in msg or "permission denied" in msg.lower():
+                raise AuthorizationError(f"Permission denied deleting station '{clean_code}': {exc}") from exc
+            if "23503" in msg or "foreign key" in msg.lower():
+                raise ConflictError(
+                    f"Cannot delete station '{clean_code}' because dependent records still reference it: {exc}"
+                ) from exc
+            raise DatabaseUnavailableError(f"Failed to delete station '{clean_code}': {exc}") from exc
+
+        return {
+            "status": "deleted",
+            "station_code": clean_code,
+            "station_name": station_name,
+            "forced": bool(force),
+            "deleted_counts": {
+                "drop_events": len(drop_event_ids),
+                "bin_emptying_events": emptying_count,
+                "sensor_readings": reading_count,
+                "sensors": len(sensor_ids),
+                "devices": len(device_ids),
+                "bins": len(bin_ids),
+                "disposal_areas": len(area_ids),
+                "floors": len(floor_ids),
+            },
+        }
+
     def simulate_bin_telemetry(
         self, payload: SimulateBinTelemetryPayload, client: Any
     ) -> Dict[str, Any]:

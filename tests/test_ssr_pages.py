@@ -334,6 +334,12 @@ class TestPurePythonLoginFindBinAndDashboard:
         assert 'id="jan-stations-scroll"' in dash_admin.text
         assert 'id="jan-station-search"' in dash_admin.text
         assert "max-h-[450px] overflow-y-auto overflow-x-auto pb-3" in dash_admin.text
+        # Delete Station action & safety confirmation modal
+        assert 'id="station-delete-modal"' in dash_admin.text
+        assert "data-delete-station=" in dash_admin.text
+        assert "Delete Permanently" in dash_admin.text
+        assert "Force Delete Everything" in dash_admin.text
+        assert "Deactivate Instead" in dash_admin.text
         # Custom select styling across header and all dynamic dropdowns
         assert "ss-select appearance-none" in dash_admin.text
         assert "wrapSelect(" in dash_admin.text
