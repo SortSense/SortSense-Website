@@ -93,6 +93,27 @@ SHARED_SSR_CSS = """
   width: 0;
   height: 0;
 }
+.mobile-h-scroll {
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.mobile-h-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.table-scroll-container {
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+  text-align: left;
+}
+@media (max-width: 767px) {
+  *::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+  }
+}
 .ss-select {
   -webkit-appearance: none;
   -moz-appearance: none;

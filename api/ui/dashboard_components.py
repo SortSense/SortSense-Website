@@ -326,9 +326,9 @@ def build_console_header_section(
             *tab_buttons,
             role="tablist",
             aria_label="Operations Console sections",
-            class_="flex flex-nowrap md:flex-wrap items-center gap-2 pt-3 pb-1 -mx-1 px-1 border-t border-[#EFF3EE] overflow-x-auto scrollbar-none",
+            class_="mobile-h-scroll flex flex-nowrap md:flex-wrap items-center justify-start gap-2 pt-3 pb-1 -mx-1 px-1 border-t border-[#EFF3EE] overflow-x-auto scrollbar-none",
         ),
-        class_="bg-white rounded-2xl border border-[#E5EAE4] px-4 sm:px-5 py-4 shadow-[0_1px_3px_rgba(20,83,45,0.03)] space-y-4",
+        class_="w-full min-w-0 max-w-full overflow-hidden bg-white rounded-2xl border border-[#E5EAE4] px-3.5 sm:px-5 py-3.5 sm:py-4 shadow-[0_1px_3px_rgba(20,83,45,0.03)] space-y-3.5 sm:space-y-4",
     )
 
 

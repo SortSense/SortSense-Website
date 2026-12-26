@@ -338,17 +338,18 @@ class TestPurePythonLoginFindBinAndDashboard:
         # compact mobile card views alongside desktop tables, and left-aligned sticky Mistake Matrix
         assert "flex flex-nowrap items-center gap-2 w-full lg:w-auto lg:shrink-0 min-w-0" in dash_admin.text
         assert '<span class="hidden sm:inline">Refresh</span>' in dash_admin.text
-        assert "flex flex-nowrap md:flex-wrap items-center gap-2 pt-3 pb-1 -mx-1 px-1 border-t border-[#EFF3EE] overflow-x-auto scrollbar-none" in dash_admin.text
+        assert "mobile-h-scroll flex flex-nowrap md:flex-wrap items-center justify-start gap-2 pt-3 pb-1 -mx-1 px-1 border-t border-[#EFF3EE] overflow-x-auto scrollbar-none" in dash_admin.text
         assert 'id="reg-mobile-list"' in dash_admin.text
         assert 'id="hw-mobile-list"' in dash_admin.text
         assert 'id="disposal-mobile-list"' in dash_admin.text
         assert 'data-scroll-key="analytics-audit-mobile"' in dash_admin.text
         assert "block md:hidden" in dash_admin.text
-        assert "hidden md:block w-full" in dash_admin.text
-        assert "block w-full overflow-x-auto text-left pb-2" in dash_admin.text
+        assert "table-scroll-container hidden md:block w-full" in dash_admin.text
+        assert "table-scroll-container block w-full overflow-x-auto text-left pb-2" in dash_admin.text
         assert "sticky left-0 z-10 bg-white" in dash_admin.text
         assert "Pred ↓ / Bin →" in dash_admin.text
-        assert "flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto scrollbar-none" in dash_admin.text
+        assert "mobile-h-scroll flex flex-nowrap sm:flex-wrap items-center justify-start gap-1.5 overflow-x-auto scrollbar-none" in dash_admin.text
+        assert 'id="dash-content-root" class="w-full min-w-0 max-w-full"' in dash_admin.text
         # Custom select styling across header and all dynamic dropdowns
         assert "ss-select appearance-none" in dash_admin.text
         assert "wrapSelect(" in dash_admin.text
