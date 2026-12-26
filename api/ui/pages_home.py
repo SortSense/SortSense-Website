@@ -1119,7 +1119,7 @@ def render_home_page(
             ),
             class_="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-12",
         ),
-        class_="w-full bg-[#F7F8F4] pb-14 sm:pb-16",
+        class_="w-full bg-[#F7F8F4] pb-6 sm:pb-8",
         aria_label="Call to action",
     )
 
