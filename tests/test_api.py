@@ -816,8 +816,21 @@ class _MutableFakeQuery:
         return self
 
     def eq(self, col, val):
-        self._filters.append((col, val))
+        self._filters.append(("eq", col, val))
         return self
+
+    def in_(self, col, vals):
+        self._filters.append(("in", col, set(vals)))
+        return self
+
+    @staticmethod
+    def _matches(row, filters):
+        for kind, col, val in filters:
+            if kind == "eq" and row.get(col) != val:
+                return False
+            if kind == "in" and row.get(col) not in val:
+                return False
+        return True
 
     def order(self, *_args, **_kwargs):
         return self
@@ -860,17 +873,17 @@ class _MutableFakeQuery:
             return SimpleNamespace(data=inserted)
 
         if self._op == "delete":
-            if self._table in ("stations", "locations", "floors", "disposal_areas", "bins"):
+            if isinstance(self._store.get(self._table), list):
                 self._store[self._table] = [
                     r for r in self._store[self._table]
-                    if not all(r.get(k) == v for k, v in self._filters)
+                    if not self._matches(r, self._filters)
                 ]
             return SimpleNamespace(data=[])
 
         if self._op == "update":
-            if self._table in ("stations", "locations", "floors", "disposal_areas", "bins"):
+            if isinstance(self._store.get(self._table), list):
                 for r in self._store[self._table]:
-                    if all(r.get(k) == v for k, v in self._filters):
+                    if self._matches(r, self._filters):
                         r.update(self._payload)
             return SimpleNamespace(data=[])
 
@@ -878,9 +891,7 @@ class _MutableFakeQuery:
         if self._table == "profiles":
             return SimpleNamespace(data=data)
         if self._table == "stations":
-            rows = list(self._store["stations"])
-            for k, v in self._filters:
-                rows = [r for r in rows if r.get(k) == v]
+            rows = [r for r in self._store["stations"] if self._matches(r, self._filters)]
             # Attach nested locations & bins for get_admin_stations
             out = []
             for r in rows:
@@ -915,6 +926,8 @@ class _MutableFakeQuery:
                 rc["floors"] = st_floors
                 out.append(rc)
             return SimpleNamespace(data=out)
+        if isinstance(data, list) and self._filters:
+            return SimpleNamespace(data=[r for r in data if self._matches(r, self._filters)])
         return SimpleNamespace(data=data or [])
 
 
@@ -2026,3 +2039,123 @@ class TestStaffBinEmptyingLiveMode:
             json={"station_id": "NTHU-SHUIMU", "compartment": "plastic"},
         )
         assert res.status_code == 403
+
+
+class TestAdminStationDelete:
+    """Tests for DELETE /api/admin/stations/{station_code} (auth, safety guard, force cascade)."""
+
+    def _make_delete_store(self, *, with_history: bool = False):
+        store = {
+            "ops": [],
+            "profiles": {"user_id": "admin-1", "role": "ADMIN", "is_active": True},
+            "locations": [{"location_id": "loc-del-1", "location_name": "Test Lot", "is_active": True}],
+            "stations": [
+                {
+                    "station_id": "st-del-1",
+                    "station_code": "ST-TEST-DEL",
+                    "station_name": "Test Delete Station",
+                    "location_id": "loc-del-1",
+                    "is_active": True,
+                }
+            ],
+            "floors": [{"floor_id": "fl-del-1", "station_id": "st-del-1", "floor_name": "1F", "floor_order": 1, "is_active": True}],
+            "disposal_areas": [{"area_id": "ar-del-1", "floor_id": "fl-del-1", "area_name": "Entrance", "is_active": True}],
+            "bins": [
+                {"bin_id": "bn-del-1", "station_id": "st-del-1", "area_id": "ar-del-1", "category_id": "cat-pl", "is_active": True}
+            ],
+            "waste_categories": [{"category_id": "cat-pl", "category_name": "Plastic", "is_active": True}],
+            "bin_status": [{"bin_id": "bn-del-1", "fill_percentage": 12.0, "operational_status": "NORMAL"}],
+            "devices": [],
+            "sensors": [],
+            "drop_events": [],
+            "bin_emptying_events": [],
+            "sensor_readings": [],
+        }
+        if with_history:
+            store["devices"] = [{"device_id": "dev-1", "station_id": "st-del-1"}]
+            store["sensors"] = [{"sensor_id": "sen-1", "bin_id": "bn-del-1"}]
+            store["drop_events"] = [{"event_id": "ev-1", "actual_bin_id": "bn-del-1", "trigger_sensor_id": "sen-1"}]
+            store["bin_emptying_events"] = [{"emptying_id": "emp-1", "bin_id": "bn-del-1"}]
+            store["sensor_readings"] = [{"reading_id": "rd-1", "sensor_id": "sen-1"}]
+        return store
+
+    def test_delete_requires_admin_auth(self, monkeypatch):
+        monkeypatch.setattr(db, "use_fixtures", False)
+        store = self._make_delete_store(with_history=False)
+        store["profiles"] = {"user_id": "jan-1", "role": "JANITOR", "is_active": True}
+        fake = _MutableFakeSupabase(store)
+        monkeypatch.setattr(db, "client", fake)
+        monkeypatch.setattr(db, "_create_user_client", lambda _t: fake)
+
+        assert client.delete("/api/admin/stations/ST-TEST-DEL").status_code == 401
+        assert client.delete(
+            "/api/admin/stations/ST-TEST-DEL",
+            headers={"Authorization": "Bearer valid-jwt"},
+        ).status_code == 403
+
+    def test_delete_clean_station_removes_hierarchy_and_orphaned_location(self, monkeypatch):
+        monkeypatch.setattr(db, "use_fixtures", False)
+        store = self._make_delete_store(with_history=False)
+        fake = _MutableFakeSupabase(store)
+        monkeypatch.setattr(db, "client", fake)
+        monkeypatch.setattr(db, "_create_user_client", lambda _t: fake)
+
+        res = client.delete(
+            "/api/admin/stations/ST-TEST-DEL",
+            headers={"Authorization": "Bearer valid-jwt"},
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["status"] == "deleted"
+        assert body["station_code"] == "ST-TEST-DEL"
+        assert body["deleted_counts"]["bins"] == 1
+        assert body["deleted_counts"]["floors"] == 1
+        assert store["stations"] == []
+        assert store["floors"] == []
+        assert store["disposal_areas"] == []
+        assert store["bins"] == []
+        assert store["bin_status"] == []
+        assert store["locations"] == []
+
+        # Deleting again returns 404
+        res_404 = client.delete(
+            "/api/admin/stations/ST-TEST-DEL",
+            headers={"Authorization": "Bearer valid-jwt"},
+        )
+        assert res_404.status_code == 404
+
+    def test_delete_station_with_history_blocks_until_force_true(self, monkeypatch):
+        monkeypatch.setattr(db, "use_fixtures", False)
+        store = self._make_delete_store(with_history=True)
+        fake = _MutableFakeSupabase(store)
+        monkeypatch.setattr(db, "client", fake)
+        monkeypatch.setattr(db, "_create_user_client", lambda _t: fake)
+
+        # Default (force=false) returns 409 Conflict and preserves everything
+        r_guard = client.delete(
+            "/api/admin/stations/ST-TEST-DEL",
+            headers={"Authorization": "Bearer valid-jwt"},
+        )
+        assert r_guard.status_code == 409
+        assert "drop event" in r_guard.json()["detail"].lower()
+        assert len(store["stations"]) == 1
+
+        # force=true cascades in reverse FK order and deletes everything cleanly
+        r_force = client.delete(
+            "/api/admin/stations/ST-TEST-DEL?force=true",
+            headers={"Authorization": "Bearer valid-jwt"},
+        )
+        assert r_force.status_code == 200
+        body = r_force.json()
+        assert body["forced"] is True
+        assert body["deleted_counts"]["drop_events"] == 1
+        assert body["deleted_counts"]["bin_emptying_events"] == 1
+        assert body["deleted_counts"]["sensor_readings"] == 1
+        assert body["deleted_counts"]["devices"] == 1
+        assert store["stations"] == []
+        assert store["drop_events"] == []
+        assert store["bin_emptying_events"] == []
+        assert store["sensor_readings"] == []
+        assert store["sensors"] == []
+        assert store["devices"] == []
+        assert store["locations"] == []

@@ -371,6 +371,34 @@ def update_admin_station(
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e))
 
 
+@api_router.delete("/admin/stations/{station_code}")
+def delete_admin_station(
+    station_code: str,
+    request: Request,
+    force: bool = False,
+    authorization: Optional[str] = Header(default=None),
+):
+    """
+    Permanently delete a station and its hierarchy (ADMIN only).
+    Returns 409 Conflict when historical logs/hardware exist unless `force=true`.
+    """
+    user_client = _require_admin_client(authorization, request=request)
+    try:
+        return db.delete_admin_station(station_code, force=force, client=user_client)
+    except RecordNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except ValidationError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except ConflictError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+    except AuthenticationError as e:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e))
+    except AuthorizationError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
+    except DatabaseUnavailableError as e:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e))
+
+
 @api_router.post("/admin/telemetry/simulate", status_code=status.HTTP_200_OK)
 def simulate_bin_telemetry(
     payload: SimulateBinTelemetryPayload,
