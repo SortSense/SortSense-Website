@@ -600,7 +600,7 @@ _DASHBOARD_JS = r"""
       var id = btn.getAttribute('data-dash-tab');
       var active = id === state.tab;
       btn.setAttribute('aria-selected', active ? 'true' : 'false');
-      btn.className = 'inline-flex items-center gap-1.5 rounded-full min-h-[38px] px-3.5 py-1.5 text-xs font-semibold transition-colors ' +
+      btn.className = 'inline-flex items-center gap-1.5 rounded-full min-h-[38px] px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ' +
         (active ? 'bg-[#14532D] text-white shadow-sm' : 'bg-transparent text-[#55655C] hover:bg-[#F2F6F2] hover:text-[#14532D]');
     });
   }
@@ -713,13 +713,20 @@ _DASHBOARD_JS = r"""
         '<div class="relative w-full sm:w-40 shrink-0">' +
           '<input id="ov-station-search" type="search" value="' + esc(state.ovStationSearch) + '" placeholder="Filter stations..." aria-label="Filter stations" class="w-full h-9 px-3 rounded-xl border border-[#DCE5DC] bg-[#F8FAF8] focus:bg-white text-xs text-[#202A25] focus:outline-none focus:border-[#14532D]" />' +
         '</div>' +
-        wrapSelect(
-          '<select id="ov-station-switcher" aria-label="Select campus station" class="ss-select appearance-none w-full h-9 pl-3.5 pr-9 rounded-xl border border-[#DCE5DC] bg-white hover:bg-[#FAFBF9] text-xs font-semibold text-[#14231B] focus:outline-none focus:ring-2 focus:ring-[#14532D]/15 focus:border-[#14532D] truncate cursor-pointer transition-colors">' +
-            sw.optsHtml +
-          '</select>',
-          'flex-1 min-w-0 sm:min-w-[180px]',
-          false
-        ) +
+        '<div class="flex flex-nowrap items-center gap-2 flex-1 min-w-0">' +
+          wrapSelect(
+            '<select id="ov-station-switcher" aria-label="Select campus station" class="ss-select appearance-none w-full h-9 pl-3.5 pr-9 rounded-xl border border-[#DCE5DC] bg-white hover:bg-[#FAFBF9] text-xs font-semibold text-[#14231B] focus:outline-none focus:ring-2 focus:ring-[#14532D]/15 focus:border-[#14532D] truncate cursor-pointer transition-colors">' +
+              sw.optsHtml +
+            '</select>',
+            'flex-1 min-w-0 sm:min-w-[180px]',
+            false
+          ) +
+          '<div class="inline-flex items-center justify-center gap-1 shrink-0 rounded-xl border border-[#DCE5DC] bg-[#F8FAF8] px-1.5 h-9">' +
+            '<button type="button" id="ov-station-prev" title="Previous station" aria-label="Previous station" class="h-7 w-7 rounded-lg hover:bg-white text-[#14532D] font-bold text-sm grid place-items-center transition-colors">‹</button>' +
+            '<span id="ov-station-pos" class="px-1.5 text-[11px] font-semibold text-[#55655C] tabular-nums whitespace-nowrap">' + esc(posLabel) + '</span>' +
+            '<button type="button" id="ov-station-next" title="Next station" aria-label="Next station" class="h-7 w-7 rounded-lg hover:bg-white text-[#14532D] font-bold text-sm grid place-items-center transition-colors">›</button>' +
+          '</div>' +
+        '</div>' +
         (hasOffCampus
           ? wrapSelect(
               '<select id="ov-station-zone" aria-label="Filter by campus zone" class="ss-select appearance-none w-full h-9 pl-3.5 pr-9 rounded-xl border border-[#DCE5DC] bg-white hover:bg-[#FAFBF9] text-xs font-semibold text-[#4B5B52] focus:outline-none focus:ring-2 focus:ring-[#14532D]/15 focus:border-[#14532D] cursor-pointer transition-colors">' +
@@ -731,11 +738,6 @@ _DASHBOARD_JS = r"""
               false
             )
           : '') +
-        '<div class="inline-flex items-center justify-between sm:justify-center gap-1 shrink-0 rounded-xl border border-[#DCE5DC] bg-[#F8FAF8] px-1.5 h-9">' +
-          '<button type="button" id="ov-station-prev" title="Previous station" aria-label="Previous station" class="h-7 w-7 rounded-lg hover:bg-white text-[#14532D] font-bold text-sm grid place-items-center transition-colors">‹</button>' +
-          '<span id="ov-station-pos" class="px-1.5 text-[11px] font-semibold text-[#55655C] tabular-nums whitespace-nowrap">' + esc(posLabel) + '</span>' +
-          '<button type="button" id="ov-station-next" title="Next station" aria-label="Next station" class="h-7 w-7 rounded-lg hover:bg-white text-[#14532D] font-bold text-sm grid place-items-center transition-colors">›</button>' +
-        '</div>' +
       '</div>'
     );
   }
@@ -894,9 +896,9 @@ _DASHBOARD_JS = r"""
                   : (ev.is_correct_sort === false
                     ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FFF0EE] text-[#B93832]">Error</span>'
                     : '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#F3F6F3] text-[#65736A]">Recorded</span>');
-                return '<div class="py-2 flex items-center justify-between gap-2 text-xs">' +
-                  '<div class="min-w-0"><span class="font-mono font-semibold text-[#14231B]">' + esc(ev.station_id) + '</span> <span class="text-[#617067]">' + esc(fmtCat(ev.waste_category)) + ' → ' + esc(fmtCat(ev.dropped_in_bin)) + '</span></div>' +
-                  badge +
+                return '<div class="py-2 flex items-center justify-between gap-2 text-xs min-w-0">' +
+                  '<div class="min-w-0 truncate"><span class="font-mono font-semibold text-[#14231B]">' + esc(ev.station_id) + '</span> <span class="text-[#617067]">' + esc(fmtCat(ev.waste_category)) + ' → ' + esc(fmtCat(ev.dropped_in_bin)) + '</span></div>' +
+                  '<span class="shrink-0">' + badge + '</span>' +
                 '</div>';
               }).join('') + '</div>') +
         '</section>'
@@ -1022,6 +1024,50 @@ _DASHBOARD_JS = r"""
     }).join('');
   }
 
+  function renderRegistryMobileCards(list) {
+    if (!list.length) {
+      return '<div class="py-8 px-4 text-center text-xs text-[#617067]">No stations match your current search or filter.</div>';
+    }
+    return list.map(function(st) {
+      var flCount = (st.floors || []).length;
+      var areaCount = (st.floors || []).reduce(function(s, f) { return s + (f.disposal_areas || []).length; }, 0);
+      var binCount = (st.bins || []).length;
+      var locText = st.location_name || 'Unset location';
+      var zoneBadge = st.campus_zone === 'OFF_CAMPUS'
+        ? '<span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase bg-[#FFF6E4] text-[#9A6310] border border-[#FDE8BF] whitespace-nowrap">Off-Campus</span>'
+        : '<span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase bg-[#EEF5F0] text-[#14532D] border border-[#CBE4D3] whitespace-nowrap">On-Campus</span>';
+      var gpsStr = st.latitude != null && st.longitude != null
+        ? (Number(st.latitude).toFixed(4) + ', ' + Number(st.longitude).toFixed(4))
+        : 'GPS pending';
+      return '<div class="p-3.5 space-y-2.5 text-left">' +
+        '<div class="flex items-start justify-between gap-2.5">' +
+          '<div class="flex items-center gap-2.5 min-w-0 flex-1">' +
+            (st.image_url
+              ? '<img src="' + esc(st.image_url) + '" alt="' + esc(st.station_name) + '" class="h-10 w-12 rounded-lg object-cover border border-[#E5E7EB] shrink-0" />'
+              : '<div class="h-10 w-12 rounded-lg bg-[#F3F6F3] border border-dashed border-[#D1DDD3] grid place-items-center text-[9px] text-[#8B9A91] shrink-0">No photo</div>') +
+            '<div class="min-w-0 flex-1">' +
+              '<div class="font-semibold text-xs text-[#14231B] truncate" title="' + esc(st.station_name) + '">' + esc(st.station_name) + '</div>' +
+              '<div class="flex flex-wrap items-center gap-1.5 mt-0.5"><span class="text-[11px] font-mono text-[#6B7280] whitespace-nowrap">' + esc(st.station_code) + '</span>' + zoneBadge + '</div>' +
+            '</div>' +
+          '</div>' +
+          '<span class="inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap shrink-0 ' + (st.is_active ? 'bg-[#DCFCE7] text-[#166534]' : 'bg-[#F3F4F6] text-[#6B7280]') + '">' + (st.is_active ? 'Active' : 'Inactive') + '</span>' +
+        '</div>' +
+        '<div class="text-[11px] text-[#55645C] space-y-0.5">' +
+          '<div class="truncate" title="' + esc(locText) + '">' + esc(locText) + '</div>' +
+          '<div class="font-mono text-[10px] text-[#6B7280] inline-flex items-center gap-1">' + (ICONS.map_pin || '') + esc(gpsStr) + '</div>' +
+        '</div>' +
+        '<div class="flex items-center justify-between gap-2 pt-1">' +
+          '<div class="inline-flex items-center gap-1.5 rounded-lg bg-[#F0FDF4] border border-[#D1FAE5] px-2.5 py-1 text-[11px] font-semibold text-[#176B45] whitespace-nowrap">' + (ICONS.layers || '') + '<span>' + flCount + 'F · ' + areaCount + 'A · ' + binCount + 'B</span></div>' +
+          '<div class="inline-flex items-center gap-1.5 shrink-0">' +
+            '<button type="button" data-edit-station="' + esc(st.station_code) + '" class="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white hover:bg-[#F3F4F6] px-2.5 py-1.5 text-xs font-semibold text-[#14231B] whitespace-nowrap">' + (ICONS.edit || '') + '<span>Edit</span></button>' +
+            '<a href="/stations/' + encodeURIComponent(st.station_code) + '" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white hover:bg-[#F0FDF4] px-2.5 py-1.5 text-xs font-semibold text-[#176B45] whitespace-nowrap"><span>View</span>' + (ICONS.external || '') + '</a>' +
+            '<button type="button" data-delete-station="' + esc(st.station_code) + '" title="Delete station" aria-label="Delete ' + esc(st.station_name) + '" class="inline-flex items-center justify-center rounded-lg border border-[#FADAD7] bg-[#FFF8F7] hover:bg-[#FFF0EE] h-8 w-8 text-[#C84F49] shrink-0">' + (ICONS.trash || '') + '</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+  }
+
   function renderStationRegistryCard() {
     var totalCount = (state.adminStations || []).length;
     var filtered = getFilteredRegistryStations();
@@ -1037,29 +1083,29 @@ _DASHBOARD_JS = r"""
 
     var filterPillsHtml = filterDefs.map(function(f) {
       var act = state.regFilter === f.id;
-      return '<button type="button" data-reg-filter="' + f.id + '" class="rounded-full px-2.5 py-1 text-[11px] font-semibold border transition-colors whitespace-nowrap ' +
+      return '<button type="button" data-reg-filter="' + f.id + '" class="rounded-full px-2.5 py-1 text-[11px] font-semibold border transition-colors whitespace-nowrap shrink-0 ' +
         (act ? 'bg-[#14532D] text-white border-[#14532D]' : 'bg-white text-[#4B5B52] border-[#DCE5DC] hover:bg-[#EEF5F0]') + '">' +
         esc(f.label) + '</button>';
     }).join('');
 
     var toolbarHtml = totalCount > 0
-      ? '<div class="px-5 py-3 border-b border-[#EDF1EC] bg-[#FAFBF9] flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">' +
+      ? '<div class="px-4 sm:px-5 py-3 border-b border-[#EDF1EC] bg-[#FAFBF9] flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">' +
           '<div class="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 min-w-0">' +
             '<input id="reg-search" type="search" value="' + esc(state.regSearch) + '" placeholder="Search station name, code, or location..." aria-label="Search station registry" class="w-full sm:w-64 lg:w-72 h-9 px-3.5 rounded-full border border-[#DCE5DC] bg-white text-xs text-[#202A25] focus:outline-none focus:border-[#14532D]" />' +
-            '<div class="flex items-center gap-1.5 flex-wrap">' + filterPillsHtml + '</div>' +
+            '<div class="mobile-h-scroll flex flex-nowrap sm:flex-wrap items-center justify-start gap-1.5 overflow-x-auto scrollbar-none pb-0.5 -mx-1 px-1">' + filterPillsHtml + '</div>' +
           '</div>' +
           '<span id="reg-count" class="text-[11px] font-semibold text-[#617067] tabular-nums whitespace-nowrap shrink-0">Showing ' + filtered.length + ' of ' + totalCount + ' stations</span>' +
         '</div>'
       : '';
 
     return (
-      '<section class="bg-white rounded-2xl border border-[#E5EAE4] shadow-[0_1px_3px_rgba(20,83,45,0.03)] overflow-hidden">' +
-        '<div class="px-5 py-4 border-b border-[#EDF1EC] flex flex-wrap items-center justify-between gap-3">' +
-          '<div>' +
+      '<section class="bg-white rounded-2xl border border-[#E5EAE4] shadow-[0_1px_3px_rgba(20,83,45,0.03)] overflow-hidden min-w-0">' +
+        '<div class="px-4 sm:px-5 py-4 border-b border-[#EDF1EC] flex flex-wrap items-center justify-between gap-3">' +
+          '<div class="min-w-0">' +
             '<h2 class="font-jakarta text-base sm:text-lg font-extrabold text-[#14231B]">Station &amp; Hierarchy Registry</h2>' +
             '<p class="text-xs text-[#617067] m-0">Manage campus stations, photos, zones, floors, disposal areas, and bins directly in Supabase.</p>' +
           '</div>' +
-          '<div class="flex flex-wrap items-center gap-2">' +
+          '<div class="flex flex-wrap items-center gap-2 shrink-0">' +
             '<button type="button" id="st-refresh-btn" class="h-9 px-3.5 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F3F7F4] text-xs font-semibold text-[#14532D] transition-colors">Refresh</button>' +
             '<button type="button" id="st-new-btn" class="h-9 px-4 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold transition-colors shadow-sm">+ New Station</button>' +
           '</div>' +
@@ -1067,7 +1113,8 @@ _DASHBOARD_JS = r"""
         toolbarHtml +
         (totalCount === 0
           ? '<div class="py-10 text-center text-xs text-[#617067]">' + (state.adminStationsLoaded ? 'No stations registered yet. Click + New Station to add one.' : 'Loading station registry from Supabase...') + '</div>'
-          : '<div data-scroll-key="reg-table" class="w-full max-h-[420px] overflow-y-auto overflow-x-auto pb-2"><table class="w-full min-w-[760px] text-left text-xs border-collapse"><thead class="sticky top-0 z-10 bg-white border-b border-[#E5E7EB] shadow-[0_1px_0_#E5E7EB] text-[#6B7280] uppercase text-[11px]"><tr><th class="px-4 py-2.5 whitespace-nowrap">Station</th><th class="px-3 py-2.5 whitespace-nowrap">Location &amp; GPS</th><th class="px-3 py-2.5 whitespace-nowrap">Hierarchy</th><th class="px-3 py-2.5 whitespace-nowrap">Status</th><th class="px-4 py-2.5 text-right whitespace-nowrap">Actions</th></tr></thead><tbody id="reg-table-body" class="divide-y divide-[#E5E7EB]">' + renderRegistryTableRows(filtered) + '</tbody></table></div>') +
+          : '<div id="reg-mobile-list" data-scroll-key="reg-mobile" class="block md:hidden w-full max-w-full max-h-[420px] overflow-y-auto overflow-x-hidden divide-y divide-[#EDF1EC] pb-2 text-left">' + renderRegistryMobileCards(filtered) + '</div>' +
+            '<div data-scroll-key="reg-table" class="table-scroll-container hidden md:block w-full max-h-[420px] overflow-y-auto overflow-x-auto pb-2 text-left"><table class="w-full min-w-[740px] text-left text-xs border-collapse"><thead class="sticky top-0 z-10 bg-white border-b border-[#E5E7EB] shadow-[0_1px_0_#E5E7EB] text-[#6B7280] uppercase text-[11px]"><tr><th class="px-4 py-2.5 whitespace-nowrap">Station</th><th class="px-3 py-2.5 whitespace-nowrap">Location &amp; GPS</th><th class="px-3 py-2.5 whitespace-nowrap">Hierarchy</th><th class="px-3 py-2.5 whitespace-nowrap">Status</th><th class="px-4 py-2.5 text-right whitespace-nowrap">Actions</th></tr></thead><tbody id="reg-table-body" class="divide-y divide-[#E5E7EB]">' + renderRegistryTableRows(filtered) + '</tbody></table></div>') +
       '</section>'
     );
   }
@@ -1081,7 +1128,7 @@ _DASHBOARD_JS = r"""
       { id: 'red', label: 'Critical (≥85%)', actCls: 'bg-[#C84F49] text-white', idleCls: 'bg-[#FFF0EE] text-[#C84F49] hover:bg-[#FADAD7]' }
     ].map(function(f) {
       var isAct = state.fleetFilter === f.id;
-      return '<button type="button" data-fleet-filter="' + f.id + '" class="px-2.5 py-1 text-[11px] font-semibold rounded-lg transition-colors whitespace-nowrap ' + (isAct ? f.actCls : f.idleCls) + '">' + esc(f.label) + '</button>';
+      return '<button type="button" data-fleet-filter="' + f.id + '" class="px-2.5 py-1 text-[11px] font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ' + (isAct ? f.actCls : f.idleCls) + '">' + esc(f.label) + '</button>';
     }).join('');
   }
 
@@ -1138,9 +1185,9 @@ _DASHBOARD_JS = r"""
               chipsHtml +
             '</div>' +
           '</div>' +
-          '<div class="flex items-center justify-between gap-2 mt-2.5 text-[11px] text-[#65736A] pt-2 border-t border-[#E1E8E1]/50">' +
-            '<span class="inline-flex items-center gap-1.5 whitespace-nowrap"><span class="' + sigColor + '">' + (ICONS.signal || '') + '</span><span>' + esc(connLabel) + '</span><span class="text-[#B8C4BC]">·</span><span class="font-mono text-[10px]">' + compData.totalBins + ' ' + (compData.totalBins === 1 ? 'bin' : 'bins') + '</span></span>' +
-            '<span class="font-mono whitespace-nowrap">' + (st.updated_at ? ('Reading ' + fmtTimeShort(st.updated_at)) : 'No reading') + '</span>' +
+          '<div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 mt-2.5 text-[11px] text-[#65736A] pt-2 border-t border-[#E1E8E1]/50">' +
+            '<span class="inline-flex items-center gap-1.5 min-w-0 truncate"><span class="' + sigColor + ' shrink-0">' + (ICONS.signal || '') + '</span><span class="truncate">' + esc(connLabel) + '</span><span class="text-[#B8C4BC] shrink-0">·</span><span class="font-mono text-[10px] whitespace-nowrap shrink-0">' + compData.totalBins + ' ' + (compData.totalBins === 1 ? 'bin' : 'bins') + '</span></span>' +
+            '<span class="font-mono whitespace-nowrap shrink-0">' + (st.updated_at ? ('Reading ' + fmtTimeShort(st.updated_at)) : 'No reading') + '</span>' +
           '</div>' +
         '</div>'
       );
@@ -1157,7 +1204,7 @@ _DASHBOARD_JS = r"""
               '<p class="text-xs text-[#65736A] m-0 mt-0.5">Real-time telemetry and operational condition across deployed university units</p>' +
             '</div>' +
           '</div>' +
-          '<div id="fleet-filter-bar" class="flex items-center gap-1.5 flex-wrap">' + renderFleetFilterButtonsHtml() + '</div>' +
+          '<div id="fleet-filter-bar" class="mobile-h-scroll flex flex-nowrap sm:flex-wrap items-center justify-start gap-1.5 overflow-x-auto scrollbar-none pb-0.5 -mx-1 px-1">' + renderFleetFilterButtonsHtml() + '</div>' +
         '</div>' +
         '<div id="fleet-cards-slot" data-scroll-key="fleet-grid" class="flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-4 max-h-[520px] lg:max-h-none bg-[#FAFBF9]/60">' +
           renderFleetCardsHtml() +
@@ -1290,6 +1337,29 @@ _DASHBOARD_JS = r"""
     }).join('');
   }
 
+  function renderHardwareMobileCards(list) {
+    if (!list.length) {
+      return '<div class="py-8 px-4 text-center text-xs text-[#617067]">No hardware stations match your filter.</div>';
+    }
+    return list.map(function(st) {
+      var h = computeStationHealth(st);
+      var wifiCls = st.has_sensor_error ? 'text-[#9A3412]' : (h.isLive ? 'text-[#48A868]' : 'text-[#65736A]');
+      return '<div class="p-3.5 space-y-2 text-left">' +
+        '<div class="flex items-start justify-between gap-2">' +
+          '<div class="min-w-0 flex-1">' +
+            '<div class="font-semibold text-xs text-[#14231B] truncate" title="' + esc(st.name) + '">' + esc(st.name) + '</div>' +
+            '<div class="font-mono text-[11px] text-[#65736A] mt-0.5">' + esc(st.station_id) + '</div>' +
+          '</div>' +
+          '<div class="shrink-0">' + renderStatusBadgeHtml(st) + '</div>' +
+        '</div>' +
+        '<div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[#65736A]">' +
+          '<span class="inline-flex items-center gap-1.5"><span class="' + wifiCls + '">' + (ICONS.wifi || '') + '</span><span>' + esc(formatSensorSummary(st, h)) + '</span></span>' +
+          '<span class="inline-flex items-center gap-1 whitespace-nowrap">' + (ICONS.clock || '') + (st.updated_at ? (fmtTimeShort(st.updated_at) + (st.is_stale ? ' (Stale)' : '')) : 'No reading') + '</span>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+  }
+
   function renderHardwareDiagnosticsSection() {
     var allStations = state.stations || [];
     var filteredHw = getFilteredHardwareStations();
@@ -1300,7 +1370,7 @@ _DASHBOARD_JS = r"""
       { id: 'error', label: 'Sensor Error' }
     ].map(function(p) {
       var act = state.hwFilter === p.id;
-      return '<button type="button" data-hw-filter="' + p.id + '" class="rounded-full px-2.5 py-1 text-[11px] font-semibold border transition-colors whitespace-nowrap ' +
+      return '<button type="button" data-hw-filter="' + p.id + '" class="rounded-full px-2.5 py-1 text-[11px] font-semibold border transition-colors whitespace-nowrap shrink-0 ' +
         (act ? 'bg-[#14532D] text-white border-[#14532D]' : 'bg-white text-[#4B5B52] border-[#DCE5DC] hover:bg-[#EEF5F0]') + '">' + esc(p.label) + '</button>';
     }).join('');
 
@@ -1323,18 +1393,19 @@ _DASHBOARD_JS = r"""
 
     return (
       '<section class="bg-white rounded-2xl border border-[#E5EAE4] shadow-[0_1px_3px_rgba(20,83,45,0.03)] overflow-hidden min-w-0">' +
-        '<div class="px-5 py-4 border-b border-[#EDF1EC]">' +
+        '<div class="px-4 sm:px-5 py-4 border-b border-[#EDF1EC]">' +
           '<h3 class="font-bold text-sm sm:text-base text-[#14231B] font-jakarta inline-flex items-center gap-2"><span class="text-[#176B45]">' + (ICONS.cpu || '') + '</span><span>Hardware Controllers &amp; Sensor Telemetry</span></h3>' +
           '<p class="text-xs text-[#65736A] m-0 mt-0.5">Live ESP32-S3 controller connectivity, ToF distance sensor telemetry stream, and safe non-hardware bin simulator</p>' +
         '</div>' +
-        '<div class="px-5 py-3 border-b border-[#EDF1EC] bg-[#FAFBF9] flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">' +
+        '<div class="px-4 sm:px-5 py-3 border-b border-[#EDF1EC] bg-[#FAFBF9] flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">' +
           '<div class="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 min-w-0">' +
             '<input id="hw-search" type="search" value="' + esc(state.hwSearch) + '" placeholder="Filter by station name or code..." aria-label="Filter hardware telemetry" class="w-full sm:w-64 h-9 px-3.5 rounded-full border border-[#DCE5DC] bg-white text-xs text-[#202A25] focus:outline-none focus:border-[#14532D]" />' +
-            '<div class="flex items-center gap-1.5 flex-wrap">' + hwPills + '</div>' +
+            '<div class="mobile-h-scroll flex flex-nowrap sm:flex-wrap items-center justify-start gap-1.5 overflow-x-auto scrollbar-none pb-0.5 -mx-1 px-1">' + hwPills + '</div>' +
           '</div>' +
           '<span id="hw-count" class="text-[11px] font-semibold text-[#617067] tabular-nums whitespace-nowrap shrink-0">Showing ' + filteredHw.length + ' of ' + allStations.length + ' units</span>' +
         '</div>' +
-        '<div data-scroll-key="hw-table" class="w-full max-h-[400px] overflow-y-auto overflow-x-auto pb-2"><table class="w-full min-w-[760px] text-left text-xs border-collapse"><thead class="sticky top-0 z-10 bg-white text-[#65736A] uppercase tracking-wider font-semibold border-b border-[#E1E8E1] shadow-[0_1px_0_#E1E8E1] text-[11px]"><tr><th class="py-2.5 px-3 whitespace-nowrap">Device Registration</th><th class="py-2.5 px-3 whitespace-nowrap">Target Unit</th><th class="py-2.5 px-3 whitespace-nowrap">Telemetry Health</th><th class="py-2.5 px-3 whitespace-nowrap">Sensor Readings</th><th class="py-2.5 px-3 whitespace-nowrap">Last Bin Reading</th></tr></thead><tbody id="hw-table-body" class="divide-y divide-[#E1E8E1]">' + renderHardwareTableRows(filteredHw) + '</tbody></table></div>' +
+        '<div id="hw-mobile-list" data-scroll-key="hw-mobile" class="block md:hidden w-full max-w-full max-h-[400px] overflow-y-auto overflow-x-hidden divide-y divide-[#EDF1EC] pb-2 text-left">' + renderHardwareMobileCards(filteredHw) + '</div>' +
+        '<div data-scroll-key="hw-table" class="table-scroll-container hidden md:block w-full max-h-[400px] overflow-y-auto overflow-x-auto pb-2 text-left"><table class="w-full min-w-[740px] text-left text-xs border-collapse"><thead class="sticky top-0 z-10 bg-white text-[#65736A] uppercase tracking-wider font-semibold border-b border-[#E1E8E1] shadow-[0_1px_0_#E1E8E1] text-[11px]"><tr><th class="py-2.5 px-3 whitespace-nowrap">Device Registration</th><th class="py-2.5 px-3 whitespace-nowrap">Target Unit</th><th class="py-2.5 px-3 whitespace-nowrap">Telemetry Health</th><th class="py-2.5 px-3 whitespace-nowrap">Sensor Readings</th><th class="py-2.5 px-3 whitespace-nowrap">Last Bin Reading</th></tr></thead><tbody id="hw-table-body" class="divide-y divide-[#E1E8E1]">' + renderHardwareTableRows(filteredHw) + '</tbody></table></div>' +
         '<div class="p-5 border-t border-[#EDF1EC] space-y-4">' +
           '<div class="p-4 rounded-xl bg-[#F7F8F4] border border-[#E1E8E1] text-xs text-[#65736A] leading-relaxed">' +
             '<strong class="text-[#202A25]">Hardware Telemetry Stream:</strong> Live sensor telemetry is ingested from ESP32-S3 nodes via <code>POST /api/telemetry/fill-levels</code>. Below, ADMIN accounts can safely simulate fill readings on bins without active physical sensors (never overwrites live HARDWARE telemetry).' +
@@ -1454,14 +1525,14 @@ _DASHBOARD_JS = r"""
               '</div>' +
               '<div class="lg:col-span-8 min-w-0 bg-white rounded-2xl border border-[#E5EAE4] overflow-hidden flex flex-col">' +
                 (sel
-                  ? '<div class="sticky top-0 z-10 bg-white px-5 py-4 border-b border-[#EFF3EE] space-y-3">' +
-                      '<div class="flex flex-wrap items-center justify-between gap-2">' +
+                  ? '<div class="sticky top-0 z-10 bg-white px-4 sm:px-5 py-4 border-b border-[#EFF3EE] space-y-3">' +
+                      '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">' +
                         '<div class="min-w-0"><h3 class="font-jakarta text-sm sm:text-base font-bold text-[#14231B] truncate">Work Area for ' + esc(sel.full_name) + '</h3><p id="jan-mode-summary" class="text-xs text-[#617067] m-0">' + (state.janitorDraftCodes.length === 0 ? 'Unassigned mode: covers all On-Campus stations and blocks Off-Campus.' : 'Custom mode: strictly limited to ' + state.janitorDraftCodes.length + ' selected station(s).') + '</p></div>' +
-                        '<div class="flex flex-wrap gap-1.5 shrink-0"><button type="button" id="jan-sel-oncampus" class="rounded-full border border-[#DCE5DC] bg-[#F8FAF8] hover:bg-[#EEF5F0] px-3 py-1 text-[11px] font-semibold text-[#14532D] whitespace-nowrap">Select On-Campus</button><button type="button" id="jan-sel-all" class="rounded-full border border-[#DCE5DC] bg-[#F8FAF8] hover:bg-[#EEF5F0] px-3 py-1 text-[11px] font-semibold text-[#14532D] whitespace-nowrap">Select All</button><button type="button" id="jan-reset-def" class="rounded-full border border-[#E5EAE4] bg-white hover:bg-[#F7F8F4] px-3 py-1 text-[11px] font-semibold text-[#617067] whitespace-nowrap">Reset Default</button></div>' +
+                        '<div class="mobile-h-scroll flex flex-nowrap sm:flex-wrap items-center justify-start gap-1.5 overflow-x-auto scrollbar-none pb-0.5 -mx-1 px-1 shrink-0"><button type="button" id="jan-sel-oncampus" class="rounded-full border border-[#DCE5DC] bg-[#F8FAF8] hover:bg-[#EEF5F0] px-3 py-1 text-[11px] font-semibold text-[#14532D] whitespace-nowrap shrink-0">Select On-Campus</button><button type="button" id="jan-sel-all" class="rounded-full border border-[#DCE5DC] bg-[#F8FAF8] hover:bg-[#EEF5F0] px-3 py-1 text-[11px] font-semibold text-[#14532D] whitespace-nowrap shrink-0">Select All</button><button type="button" id="jan-reset-def" class="rounded-full border border-[#E5EAE4] bg-white hover:bg-[#F7F8F4] px-3 py-1 text-[11px] font-semibold text-[#617067] whitespace-nowrap shrink-0">Reset Default</button></div>' +
                       '</div>' +
                       '<input id="jan-station-search" type="search" value="' + esc(state.janitorStationSearch) + '" placeholder="Search stations to assign by name, code, or location..." aria-label="Search work area stations" class="w-full sm:w-80 h-9 px-3.5 rounded-full border border-[#DCE5DC] bg-[#F8FAF8] focus:bg-white text-xs text-[#202A25] focus:outline-none focus:border-[#14532D]" />' +
                     '</div>' +
-                    '<div id="jan-stations-scroll" data-scroll-key="jan-stations" class="w-full max-h-[420px] overflow-y-auto overflow-x-auto px-5 py-3 pb-4 space-y-4">' +
+                    '<div id="jan-stations-scroll" data-scroll-key="jan-stations" class="block w-full max-h-[420px] overflow-y-auto overflow-x-hidden px-4 sm:px-5 py-3 pb-4 space-y-4 text-left">' +
                       renderStaffStationSectionsHtml() +
                     '</div>' +
                     '<div class="px-5 py-3.5 border-t border-[#EFF3EE] bg-[#FAFBF9] flex flex-wrap items-center justify-between gap-2">' +
@@ -1488,16 +1559,16 @@ _DASHBOARD_JS = r"""
       ['all', 'All Time']
     ].map(function(pair) {
       var act = state.behaviorRange === pair[0];
-      return '<button type="button" data-beh-range="' + pair[0] + '" class="rounded-full px-3 py-1 text-xs font-semibold transition-colors ' +
+      return '<button type="button" data-beh-range="' + pair[0] + '" class="rounded-full px-3 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ' +
         (act ? 'bg-[#14532D] text-white' : 'text-[#55655C] hover:text-[#14532D]') + '">' + pair[1] + '</button>';
     }).join('');
 
     var headerBar =
-      '<section class="bg-white rounded-2xl border border-[#E5EAE4] px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">' +
-        '<div><div class="flex flex-wrap items-center gap-2"><h2 class="font-jakarta text-base sm:text-lg font-extrabold text-[#14231B]">Student Sorting Behavior Analytics</h2><span class="rounded-full bg-[#F3F8F4] border border-[#D8E8DD] px-2.5 py-0.5 text-[11px] font-semibold text-[#14532D]">' + esc(scopeLabel) + '</span></div><p class="text-xs text-[#617067] mt-0.5 m-0">Evaluates student sorting accuracy, stream contamination, and mis-sorting habits from verified drop events.</p></div>' +
-        '<div class="flex flex-wrap items-center gap-2.5">' +
-          '<div class="inline-flex flex-wrap items-center rounded-full bg-[#F4F7F4] border border-[#E2EAE2] p-1 gap-0.5 max-w-full">' + rangeBtns + '</div>' +
-          '<button type="button" id="beh-export-csv" class="h-9 px-3.5 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F3F7F4] text-xs font-semibold text-[#14532D] whitespace-nowrap">Export CSV</button>' +
+      '<section class="bg-white rounded-2xl border border-[#E5EAE4] px-4 sm:px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">' +
+        '<div class="min-w-0"><div class="flex flex-wrap items-center gap-2"><h2 class="font-jakarta text-base sm:text-lg font-extrabold text-[#14231B]">Student Sorting Behavior Analytics</h2><span class="rounded-full bg-[#F3F8F4] border border-[#D8E8DD] px-2.5 py-0.5 text-[11px] font-semibold text-[#14532D] whitespace-nowrap">' + esc(scopeLabel) + '</span></div><p class="text-xs text-[#617067] mt-0.5 m-0">Evaluates student sorting accuracy, stream contamination, and mis-sorting habits from verified drop events.</p></div>' +
+        '<div class="flex items-center gap-2 min-w-0 max-w-full">' +
+          '<div class="flex flex-nowrap items-center rounded-full bg-[#F4F7F4] border border-[#E2EAE2] p-1 gap-0.5 overflow-x-auto scrollbar-none min-w-0 flex-1 sm:flex-none">' + rangeBtns + '</div>' +
+          '<button type="button" id="beh-export-csv" class="h-9 px-3.5 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F3F7F4] text-xs font-semibold text-[#14532D] whitespace-nowrap shrink-0">Export CSV</button>' +
         '</div>' +
       '</section>';
 
@@ -1526,9 +1597,10 @@ _DASHBOARD_JS = r"""
         else if (diag) cls = 'bg-[#F4F8F5] text-[#6B7E73] border border-[#E4EDE7] font-semibold';
         else if (cnt > 0 && (cnt / maxOff) >= 0.5) cls = 'bg-[#FFF0EE] text-[#B93832] border border-[#FAD6D2] font-extrabold';
         else if (cnt > 0) cls = 'bg-[#FFF6E4] text-[#9A6310] border border-[#FDE8BF] font-bold';
-        return '<td class="py-2.5 px-2 text-center rounded-xl tabular-nums text-xs ' + cls + '">' + cnt + '</td>';
+        return '<td class="py-2 sm:py-2.5 px-2 text-center rounded-xl tabular-nums text-xs ' + cls + '">' + cnt + '</td>';
       }).join('');
-      return '<tr><td class="py-2 px-2 font-semibold text-[#14231B] whitespace-nowrap"><span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full" style="background:' + CAT_META[r].color + '"></span>' + CAT_META[r].label + '</span></td>' + cells + '</tr>';
+      var shortRowLabel = r === 'general' ? 'General' : CAT_META[r].label;
+      return '<tr><td class="sticky left-0 z-10 bg-white py-2 pl-1 pr-2 font-semibold text-[#14231B] whitespace-nowrap shadow-[2px_0_4px_-2px_rgba(20,83,45,0.08)]"><span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full shrink-0" style="background:' + CAT_META[r].color + '"></span><span class="sm:hidden">' + shortRowLabel + '</span><span class="hidden sm:inline">' + CAT_META[r].label + '</span></span></td>' + cells + '</tr>';
     }).join('');
 
     var mistakesHtml = (!d.top_mistakes || !d.top_mistakes.length)
@@ -1561,6 +1633,27 @@ _DASHBOARD_JS = r"""
       return '<tr class="hover:bg-[#F4F8F5]/70"><td class="py-2.5 px-3 text-[#617067] tabular-nums whitespace-nowrap">' + (ev.timestamp ? new Date(ev.timestamp).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—') + '</td><td class="py-2.5 px-3 font-mono font-semibold text-[#14231B] whitespace-nowrap">' + esc(ev.station_id) + '</td><td class="py-2.5 px-3 font-medium whitespace-nowrap">' + esc(fmtCat(ev.waste_category)) + '</td><td class="py-2.5 px-3 text-[#55655C] whitespace-nowrap">' + esc(fmtCat(ev.dropped_in_bin)) + '</td><td class="py-2.5 px-3 font-semibold tabular-nums whitespace-nowrap">' + conf + '%</td><td class="py-2.5 px-3 whitespace-nowrap">' + badge + '</td></tr>';
     }).join('');
 
+    var evMobileCards = visEvs.slice(0, 30).map(function(ev) {
+      var conf = ev.confidence <= 1 ? Math.round(ev.confidence * 100) : Math.round(ev.confidence);
+      var badge = ev.is_correct_sort === true
+        ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#E9F4EC] text-[#14532D] whitespace-nowrap">Correct Sort</span>'
+        : (ev.is_correct_sort === false
+          ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#FFF0EE] text-[#B93832] whitespace-nowrap">Sorting Error</span>'
+          : '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#F3F6F3] text-[#617067] whitespace-nowrap">Recorded</span>');
+      var tsStr = ev.timestamp ? new Date(ev.timestamp).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+      return '<div class="py-3 px-1 space-y-1.5 text-left">' +
+        '<div class="flex items-center justify-between gap-2">' +
+          '<span class="font-mono text-xs font-semibold text-[#14231B] truncate">' + esc(ev.station_id) + '</span>' +
+          badge +
+        '</div>' +
+        '<div class="flex items-center justify-between gap-2 text-xs">' +
+          '<span class="text-[#1A2620] font-medium truncate">' + esc(fmtCat(ev.waste_category)) + ' → <span class="text-[#55655C]">' + esc(fmtCat(ev.dropped_in_bin)) + '</span></span>' +
+          '<span class="font-mono text-[11px] font-semibold text-[#14231B] shrink-0">' + conf + '%</span>' +
+        '</div>' +
+        '<div class="text-[11px] text-[#617067] tabular-nums">' + esc(tsStr) + '</div>' +
+      '</div>';
+    }).join('');
+
     return (
       '<div class="space-y-5 min-w-0">' +
         headerBar +
@@ -1571,27 +1664,28 @@ _DASHBOARD_JS = r"""
           '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-2 min-w-0"><span class="text-xs font-semibold text-[#5E6D64]">AI Verification Reliability</span><div class="flex items-baseline gap-2 flex-wrap"><span class="font-jakarta text-2xl font-extrabold text-[#14231B] tabular-nums">' + confStr + '</span><span class="text-xs text-[#617067]">avg confidence</span></div><span class="inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-[#FFF6E4] text-[#9A6310]">' + (d.high_confidence_errors || 0) + ' clear mistakes · ' + (d.low_confidence_drops || 0) + ' ambiguous</span></div>' +
         '</section>' +
         '<section class="grid grid-cols-1 lg:grid-cols-[1.35fr_1fr] gap-5 items-stretch">' +
-          '<div class="min-w-0 h-full flex flex-col bg-white rounded-2xl border border-[#E5EAE4] p-5 gap-4">' +
+          '<div class="min-w-0 h-full flex flex-col bg-white rounded-2xl border border-[#E5EAE4] p-4 sm:p-5 gap-4">' +
             '<div><h3 class="font-jakarta text-sm sm:text-base font-bold text-[#14231B]">Student Mistake Matrix (AI Predicted vs. Actual Bin)</h3><p class="text-xs text-[#617067] m-0">Green diagonal = correct sorts. Highlighted off-diagonal cells show recurring student mistakes.</p></div>' +
-            '<div class="w-full overflow-x-auto"><table class="w-full min-w-[440px] border-separate border-spacing-1.5 text-xs"><thead><tr><th class="text-left py-1.5 px-2 text-[11px] text-[#617067] whitespace-nowrap">Predicted ↓ / Bin →</th><th class="text-center py-1.5 px-2 text-[11px] whitespace-nowrap">Plastic</th><th class="text-center py-1.5 px-2 text-[11px] whitespace-nowrap">Paper</th><th class="text-center py-1.5 px-2 text-[11px] whitespace-nowrap">Metal</th><th class="text-center py-1.5 px-2 text-[11px] whitespace-nowrap">General</th></tr></thead><tbody>' + matrixRows + '</tbody></table></div>' +
+            '<div class="table-scroll-container block w-full overflow-x-auto text-left pb-2"><table class="w-full min-w-[330px] border-separate border-spacing-1 sm:border-spacing-1.5 text-xs"><thead><tr><th class="sticky left-0 z-10 bg-white text-left py-1.5 pl-1 pr-2 text-[11px] text-[#617067] whitespace-nowrap shadow-[2px_0_4px_-2px_rgba(20,83,45,0.08)]"><span class="sm:hidden">Pred ↓ / Bin →</span><span class="hidden sm:inline">Predicted ↓ / Bin →</span></th><th class="text-center py-1.5 px-1.5 sm:px-2 text-[11px] whitespace-nowrap">Plastic</th><th class="text-center py-1.5 px-1.5 sm:px-2 text-[11px] whitespace-nowrap">Paper</th><th class="text-center py-1.5 px-1.5 sm:px-2 text-[11px] whitespace-nowrap">Metal</th><th class="text-center py-1.5 px-1.5 sm:px-2 text-[11px] whitespace-nowrap">General</th></tr></thead><tbody>' + matrixRows + '</tbody></table></div>' +
             '<div class="mt-auto pt-3.5 border-t border-[#EFF3EE] space-y-2"><span class="text-xs font-bold text-[#14231B]">Top Student Mis-Sorting Patterns</span>' + mistakesHtml + '</div>' +
           '</div>' +
-          '<div class="min-w-0 h-full flex flex-col bg-white rounded-2xl border border-[#E5EAE4] p-5 gap-3.5">' +
+          '<div class="min-w-0 h-full flex flex-col bg-white rounded-2xl border border-[#E5EAE4] p-4 sm:p-5 gap-3.5">' +
             '<div><h3 class="font-jakarta text-sm sm:text-base font-bold text-[#14231B]">Stream Volume &amp; Accuracy</h3><p class="text-xs text-[#617067] m-0">Share of total volume and sorting accuracy per category.</p></div>' +
             '<div class="flex-1 flex flex-col justify-between gap-3">' + streamsHtml + '</div>' +
           '</div>' +
         '</section>' +
-        '<section class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-4 min-w-0">' +
+        '<section class="bg-white rounded-2xl border border-[#E5EAE4] p-4 sm:p-5 space-y-4 min-w-0">' +
           '<div class="flex flex-wrap items-center justify-between gap-2">' +
             '<div class="min-w-0"><h3 class="font-jakarta text-sm sm:text-base font-bold text-[#14231B]">Verified Drop Events Audit Log</h3><p class="text-xs text-[#617067] m-0">Confirmed by AI waste classification and physical IR break-beam sensors.</p></div>' +
-            '<div class="inline-flex rounded-full bg-[#F4F7F4] border border-[#E2EAE2] p-1 gap-1 shrink-0">' +
-              '<button type="button" data-beh-evfilter="all" class="rounded-full px-3 py-1 text-xs font-semibold whitespace-nowrap ' + (state.behaviorEventFilter === 'all' ? 'bg-[#14532D] text-white' : 'text-[#55655C]') + '">All (' + allEvs.length + ')</button>' +
-              '<button type="button" data-beh-evfilter="errors" class="rounded-full px-3 py-1 text-xs font-semibold whitespace-nowrap ' + (state.behaviorEventFilter === 'errors' ? 'bg-[#C84F49] text-white' : 'text-[#55655C]') + '">Errors Only (' + errCount + ')</button>' +
+            '<div class="inline-flex flex-nowrap rounded-full bg-[#F4F7F4] border border-[#E2EAE2] p-1 gap-1 shrink-0 overflow-x-auto scrollbar-none">' +
+              '<button type="button" data-beh-evfilter="all" class="rounded-full px-3 py-1 text-xs font-semibold whitespace-nowrap shrink-0 ' + (state.behaviorEventFilter === 'all' ? 'bg-[#14532D] text-white' : 'text-[#55655C]') + '">All (' + allEvs.length + ')</button>' +
+              '<button type="button" data-beh-evfilter="errors" class="rounded-full px-3 py-1 text-xs font-semibold whitespace-nowrap shrink-0 ' + (state.behaviorEventFilter === 'errors' ? 'bg-[#C84F49] text-white' : 'text-[#55655C]') + '">Errors Only (' + errCount + ')</button>' +
             '</div>' +
           '</div>' +
           (visEvs.length === 0
             ? '<div class="rounded-xl border border-dashed border-[#DCE5DC] py-8 text-center text-xs text-[#617067]">No matching drop events in this window.</div>'
-            : '<div data-scroll-key="analytics-audit" class="w-full max-h-[420px] overflow-y-auto overflow-x-auto pb-3"><table class="w-full min-w-[660px] text-left text-xs border-collapse"><thead class="sticky top-0 z-10 bg-white text-[#5E6D64] font-semibold border-y border-[#E5EAE4] shadow-[0_1px_0_#E5EAE4]"><tr><th class="py-2.5 px-3 whitespace-nowrap">Timestamp</th><th class="py-2.5 px-3 whitespace-nowrap">Station</th><th class="py-2.5 px-3 whitespace-nowrap">AI Classification</th><th class="py-2.5 px-3 whitespace-nowrap">Deposited Bin</th><th class="py-2.5 px-3 whitespace-nowrap">Confidence</th><th class="py-2.5 px-3 whitespace-nowrap">Evaluation</th></tr></thead><tbody class="divide-y divide-[#EEF2EE]">' + evRows + '</tbody></table></div>') +
+            : '<div data-scroll-key="analytics-audit-mobile" class="block md:hidden w-full max-w-full max-h-[420px] overflow-y-auto overflow-x-hidden divide-y divide-[#EDF1EC] pb-2 text-left">' + evMobileCards + '</div>' +
+              '<div data-scroll-key="analytics-audit" class="table-scroll-container hidden md:block w-full max-h-[420px] overflow-y-auto overflow-x-auto pb-3 text-left"><table class="w-full min-w-[640px] text-left text-xs border-collapse"><thead class="sticky top-0 z-10 bg-white text-[#5E6D64] font-semibold border-y border-[#E5EAE4] shadow-[0_1px_0_#E5EAE4]"><tr><th class="py-2.5 px-3 whitespace-nowrap">Timestamp</th><th class="py-2.5 px-3 whitespace-nowrap">Station</th><th class="py-2.5 px-3 whitespace-nowrap">AI Classification</th><th class="py-2.5 px-3 whitespace-nowrap">Deposited Bin</th><th class="py-2.5 px-3 whitespace-nowrap">Confidence</th><th class="py-2.5 px-3 whitespace-nowrap">Evaluation</th></tr></thead><tbody class="divide-y divide-[#EEF2EE]">' + evRows + '</tbody></table></div>') +
         '</section>' +
       '</div>'
     );
@@ -1620,13 +1714,37 @@ _DASHBOARD_JS = r"""
     }).join('');
   }
 
+  function renderDisposalHistoryMobileCardsHtml(evs) {
+    return (evs || []).map(function(ev) {
+      var conf = ev.confidence <= 1 ? Math.round(ev.confidence * 100) : Math.round(ev.confidence);
+      var catDot = (CAT_META[ev.waste_category] && CAT_META[ev.waste_category].color) || '#65736A';
+      var badge = ev.is_correct_sort === true
+        ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#E9F3ED] text-[#176B45] border border-[#CDE3D5] whitespace-nowrap">Correct Sort</span>'
+        : (ev.is_correct_sort === false
+          ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#FFF0EE] text-[#C84F49] border border-[#FADAD7] whitespace-nowrap">Sorting Error</span>'
+          : '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#EFF2EF] text-[#65736A] border border-[#E1E8E1] whitespace-nowrap">Recorded</span>');
+      return '<div class="p-3.5 space-y-1.5 text-left">' +
+        '<div class="flex items-center justify-between gap-2">' +
+          '<span class="font-mono text-xs font-semibold text-[#14231B] truncate">' + esc(ev.station_id) + '</span>' +
+          badge +
+        '</div>' +
+        '<div class="flex items-center justify-between gap-2 text-xs">' +
+          '<span class="inline-flex items-center gap-1.5 font-medium min-w-0 truncate"><span class="w-2 h-2 rounded-full shrink-0" style="background:' + catDot + '"></span><span class="truncate">' + esc(fmtCat(ev.waste_category)) + ' → ' + esc(fmtCat(ev.dropped_in_bin)) + '</span></span>' +
+          '<span class="font-mono text-[11px] font-semibold text-[#14231B] shrink-0">' + conf + '%</span>' +
+        '</div>' +
+        '<div class="font-mono text-[11px] text-[#65736A] inline-flex items-center gap-1">' + (ICONS.clock || '') + fmtTimeFull(ev.timestamp) + '</div>' +
+      '</div>';
+    }).join('');
+  }
+
   function renderDisposalHistory() {
     var evs = getScopedEvents();
     var rows = renderDisposalHistoryRowsHtml(evs);
+    var mobileCards = renderDisposalHistoryMobileCardsHtml(evs);
 
     return (
       '<section class="bg-white rounded-2xl border border-[#E5EAE4] shadow-[0_1px_3px_rgba(20,83,45,0.03)] overflow-hidden min-w-0">' +
-        '<div class="px-5 py-4 border-b border-[#EDF1EC] flex flex-wrap items-center justify-between gap-2">' +
+        '<div class="px-4 sm:px-5 py-4 border-b border-[#EDF1EC] flex flex-wrap items-center justify-between gap-2">' +
           '<div class="min-w-0">' +
             '<h2 class="font-jakarta text-base font-bold text-[#14231B]">AI Verified Waste Disposal Log</h2>' +
             '<p class="text-xs text-[#617067] m-0 mt-0.5">Ingested from AI inference backend and confirmed via physical IR break-beam sensor</p>' +
@@ -1635,7 +1753,8 @@ _DASHBOARD_JS = r"""
         '</div>' +
         (evs.length === 0
           ? '<div class="p-10 text-center text-xs text-[#617067]">No waste drop events recorded today yet.</div>'
-          : '<div data-scroll-key="disposal-log" class="w-full max-h-[450px] overflow-y-auto overflow-x-auto pb-3"><table class="w-full min-w-[680px] text-left text-xs border-collapse"><thead class="sticky top-0 z-10 bg-white text-[#65736A] uppercase tracking-wider text-[11px] border-b border-[#E1E8E1] shadow-[0_1px_0_#E1E8E1]"><tr><th class="py-2.5 px-3.5 whitespace-nowrap">Timestamp</th><th class="py-2.5 px-3.5 whitespace-nowrap">Station</th><th class="py-2.5 px-3.5 whitespace-nowrap">AI Prediction</th><th class="py-2.5 px-3.5 whitespace-nowrap">Deposited In</th><th class="py-2.5 px-3.5 whitespace-nowrap">Confidence</th><th class="py-2.5 px-3.5 whitespace-nowrap">Result</th></tr></thead><tbody id="disposal-table-body" class="divide-y divide-[#E1E8E1]">' + rows + '</tbody></table></div>') +
+          : '<div id="disposal-mobile-list" data-scroll-key="disposal-log-mobile" class="block md:hidden w-full max-w-full max-h-[450px] overflow-y-auto overflow-x-hidden divide-y divide-[#EDF1EC] pb-3 text-left">' + mobileCards + '</div>' +
+            '<div data-scroll-key="disposal-log" class="table-scroll-container hidden md:block w-full max-h-[450px] overflow-y-auto overflow-x-auto pb-3 text-left"><table class="w-full min-w-[660px] text-left text-xs border-collapse"><thead class="sticky top-0 z-10 bg-white text-[#65736A] uppercase tracking-wider text-[11px] border-b border-[#E1E8E1] shadow-[0_1px_0_#E1E8E1]"><tr><th class="py-2.5 px-3.5 whitespace-nowrap">Timestamp</th><th class="py-2.5 px-3.5 whitespace-nowrap">Station</th><th class="py-2.5 px-3.5 whitespace-nowrap">AI Prediction</th><th class="py-2.5 px-3.5 whitespace-nowrap">Deposited In</th><th class="py-2.5 px-3.5 whitespace-nowrap">Confidence</th><th class="py-2.5 px-3.5 whitespace-nowrap">Result</th></tr></thead><tbody id="disposal-table-body" class="divide-y divide-[#E1E8E1]">' + rows + '</tbody></table></div>') +
       '</section>'
     );
   }
@@ -2809,13 +2928,15 @@ _DASHBOARD_JS = r"""
 
   function updateStationManagementLiveInPlace() {
     var hwBody = document.getElementById('hw-table-body');
+    var hwMob = document.getElementById('hw-mobile-list');
     var hwCount = document.getElementById('hw-count');
     var cardsSlot = document.getElementById('fleet-cards-slot');
     var inspSlot = document.getElementById('station-inspector-slot');
-    if (!hwBody || !cardsSlot || !inspSlot) return false;
-    // Update hardware rows, fleet cards, and inspector in place without remounting any scrollable container
+    if ((!hwBody && !hwMob) || !cardsSlot || !inspSlot) return false;
+    // Update hardware rows/cards, fleet cards, and inspector in place without remounting any scrollable container
     var filteredHw = getFilteredHardwareStations();
-    hwBody.innerHTML = renderHardwareTableRows(filteredHw);
+    if (hwBody) hwBody.innerHTML = renderHardwareTableRows(filteredHw);
+    if (hwMob) hwMob.innerHTML = renderHardwareMobileCards(filteredHw);
     if (hwCount) hwCount.textContent = 'Showing ' + filteredHw.length + ' of ' + state.stations.length + ' units';
     updateFleetInPlace(true);
     updateStationInspectorInPlace();
@@ -2824,11 +2945,13 @@ _DASHBOARD_JS = r"""
 
   function updateDisposalHistoryInPlace() {
     var tbody = document.getElementById('disposal-table-body');
+    var mobList = document.getElementById('disposal-mobile-list');
     var cntEl = document.getElementById('disposal-count');
-    if (!tbody) return false;
+    if (!tbody && !mobList) return false;
     var evs = getScopedEvents();
     if (evs.length === 0) return false;
-    tbody.innerHTML = renderDisposalHistoryRowsHtml(evs);
+    if (tbody) tbody.innerHTML = renderDisposalHistoryRowsHtml(evs);
+    if (mobList) mobList.innerHTML = renderDisposalHistoryMobileCardsHtml(evs);
     if (cntEl) cntEl.textContent = evs.length + ' ' + (evs.length === 1 ? 'event' : 'events');
     return true;
   }
@@ -3038,38 +3161,37 @@ _DASHBOARD_JS = r"""
       state.stationGpsStatus = null;
       renderStationModal();
     };
+    function refreshRegistryListInPlace() {
+      var filtered = getFilteredRegistryStations();
+      var tbody = document.getElementById('reg-table-body');
+      var mobList = document.getElementById('reg-mobile-list');
+      var countEl = document.getElementById('reg-count');
+      if (tbody) {
+        tbody.innerHTML = renderRegistryTableRows(filtered);
+        bindRegistryEditButtons(tbody);
+      }
+      if (mobList) {
+        mobList.innerHTML = renderRegistryMobileCards(filtered);
+        bindRegistryEditButtons(mobList);
+      }
+      if (countEl) {
+        countEl.textContent = 'Showing ' + filtered.length + ' of ' + state.adminStations.length + ' stations';
+      }
+    }
     var regSearchEl = document.getElementById('reg-search');
     if (regSearchEl) {
       regSearchEl.oninput = function() {
         state.regSearch = regSearchEl.value || '';
-        var filtered = getFilteredRegistryStations();
-        var tbody = document.getElementById('reg-table-body');
-        var countEl = document.getElementById('reg-count');
-        if (tbody) {
-          tbody.innerHTML = renderRegistryTableRows(filtered);
-          bindRegistryEditButtons(tbody);
-        }
-        if (countEl) {
-          countEl.textContent = 'Showing ' + filtered.length + ' of ' + state.adminStations.length + ' stations';
-        }
+        refreshRegistryListInPlace();
       };
     }
     root.querySelectorAll('[data-reg-filter]').forEach(function(btn) {
       btn.onclick = function() {
         state.regFilter = btn.getAttribute('data-reg-filter') || 'all';
-        var filtered = getFilteredRegistryStations();
-        var tbody = document.getElementById('reg-table-body');
-        var countEl = document.getElementById('reg-count');
-        if (tbody) {
-          tbody.innerHTML = renderRegistryTableRows(filtered);
-          bindRegistryEditButtons(tbody);
-        }
-        if (countEl) {
-          countEl.textContent = 'Showing ' + filtered.length + ' of ' + state.adminStations.length + ' stations';
-        }
+        refreshRegistryListInPlace();
         root.querySelectorAll('[data-reg-filter]').forEach(function(p) {
           var act = p.getAttribute('data-reg-filter') === state.regFilter;
-          p.className = 'rounded-full px-2.5 py-1 text-[11px] font-semibold border transition-colors whitespace-nowrap ' +
+          p.className = 'rounded-full px-2.5 py-1 text-[11px] font-semibold border transition-colors whitespace-nowrap shrink-0 ' +
             (act ? 'bg-[#14532D] text-white border-[#14532D]' : 'bg-white text-[#4B5B52] border-[#DCE5DC] hover:bg-[#EEF5F0]');
         });
       };
@@ -3077,28 +3199,29 @@ _DASHBOARD_JS = r"""
     bindRegistryEditButtons(root);
 
     // Hardware Controllers search & filter pills
+    function refreshHardwareListInPlace() {
+      var filteredHw = getFilteredHardwareStations();
+      var hwBody = document.getElementById('hw-table-body');
+      var hwMob = document.getElementById('hw-mobile-list');
+      var hwCount = document.getElementById('hw-count');
+      if (hwBody) hwBody.innerHTML = renderHardwareTableRows(filteredHw);
+      if (hwMob) hwMob.innerHTML = renderHardwareMobileCards(filteredHw);
+      if (hwCount) hwCount.textContent = 'Showing ' + filteredHw.length + ' of ' + state.stations.length + ' units';
+    }
     var hwSearchEl = document.getElementById('hw-search');
     if (hwSearchEl) {
       hwSearchEl.oninput = function() {
         state.hwSearch = hwSearchEl.value || '';
-        var filteredHw = getFilteredHardwareStations();
-        var hwBody = document.getElementById('hw-table-body');
-        var hwCount = document.getElementById('hw-count');
-        if (hwBody) hwBody.innerHTML = renderHardwareTableRows(filteredHw);
-        if (hwCount) hwCount.textContent = 'Showing ' + filteredHw.length + ' of ' + state.stations.length + ' units';
+        refreshHardwareListInPlace();
       };
     }
     root.querySelectorAll('[data-hw-filter]').forEach(function(btn) {
       btn.onclick = function() {
         state.hwFilter = btn.getAttribute('data-hw-filter') || 'all';
-        var filteredHw = getFilteredHardwareStations();
-        var hwBody = document.getElementById('hw-table-body');
-        var hwCount = document.getElementById('hw-count');
-        if (hwBody) hwBody.innerHTML = renderHardwareTableRows(filteredHw);
-        if (hwCount) hwCount.textContent = 'Showing ' + filteredHw.length + ' of ' + state.stations.length + ' units';
+        refreshHardwareListInPlace();
         root.querySelectorAll('[data-hw-filter]').forEach(function(p) {
           var act = p.getAttribute('data-hw-filter') === state.hwFilter;
-          p.className = 'rounded-full px-2.5 py-1 text-[11px] font-semibold border transition-colors whitespace-nowrap ' +
+          p.className = 'rounded-full px-2.5 py-1 text-[11px] font-semibold border transition-colors whitespace-nowrap shrink-0 ' +
             (act ? 'bg-[#14532D] text-white border-[#14532D]' : 'bg-white text-[#4B5B52] border-[#DCE5DC] hover:bg-[#EEF5F0]');
         });
       };
@@ -3458,13 +3581,14 @@ def render_dashboard_page(*, current_user: Dict[str, Any]) -> str:
                 class_="bg-white rounded-2xl border border-[#E5EAE4] p-10 text-center text-xs text-[#617067] animate-pulse",
             ),
             id="dash-content-root",
+            class_="w-full min-w-0 max-w-full",
         ),
         div(id="station-crud-modal", class_="hidden"),
         div(id="station-delete-modal", class_="hidden"),
         div(id="station-provision-modal", class_="hidden"),
         div(id="priority-empty-modal", class_="hidden"),
         raw(f'<script id="dashboard-boot-data" type="application/json">{boot_json}</script>'),
-        class_="flex-1 w-full max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-10 py-6 space-y-5 overflow-x-clip",
+        class_="flex-1 w-full min-w-0 max-w-[1360px] mx-auto px-3 sm:px-6 lg:px-10 py-4 sm:py-6 space-y-4 sm:space-y-5 overflow-x-clip",
     )
 
     return render_page_shell(
