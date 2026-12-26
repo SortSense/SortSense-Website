@@ -126,6 +126,11 @@ _DASHBOARD_JS = r"""
     stationGpsBusy: false,
     stationGpsError: null,
     stationGpsStatus: null,
+    // Delete Station confirmation modal
+    deleteModalStation: null,
+    deleteModalBusy: false,
+    deleteModalError: null,
+    deleteModalRequiresForce: false,
     // ToF Simulator (inside Station Management)
     simBinId: '',
     simFillPct: '75',
@@ -1011,6 +1016,7 @@ _DASHBOARD_JS = r"""
         '<td class="px-4 py-2.5 text-right whitespace-nowrap"><div class="inline-flex items-center gap-1.5 whitespace-nowrap">' +
           '<button type="button" data-edit-station="' + esc(st.station_code) + '" class="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white hover:bg-[#F3F4F6] px-2.5 py-1 text-xs font-semibold text-[#14231B] whitespace-nowrap">' + (ICONS.edit || '') + '<span>Edit</span></button>' +
           '<a href="/stations/' + encodeURIComponent(st.station_code) + '" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white hover:bg-[#F0FDF4] px-2.5 py-1 text-xs font-semibold text-[#176B45] whitespace-nowrap"><span>View</span>' + (ICONS.external || '') + '</a>' +
+          '<button type="button" data-delete-station="' + esc(st.station_code) + '" title="Delete station" aria-label="Delete ' + esc(st.station_name) + '" class="inline-flex items-center gap-1 rounded-lg border border-[#FADAD7] bg-[#FFF8F7] hover:bg-[#FFF0EE] px-2 py-1 text-xs font-semibold text-[#C84F49] whitespace-nowrap">' + (ICONS.trash || '') + '<span class="hidden xl:inline">Delete</span></button>' +
         '</div></td>' +
       '</tr>';
     }).join('');
@@ -1933,9 +1939,14 @@ _DASHBOARD_JS = r"""
               '<div class="space-y-3">' + (floorsHtml || '<p class="text-[#617067]">Add at least one floor, disposal area, and bin.</p>') + '</div>' +
             '</div>' +
           '</div>' +
-          '<div class="shrink-0 px-5 sm:px-6 py-4 bg-white border-t border-[#E5E7EB] flex justify-end gap-2">' +
-            '<button type="button" id="st-modal-cancel" class="h-10 px-4 rounded-full border border-[#DCE5DC] text-xs font-semibold">Cancel</button>' +
-            '<button type="submit" id="st-modal-submit" class="h-10 px-5 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold">' + (state.stationModalMode === 'create' ? 'Create Station' : 'Save Changes') + '</button>' +
+          '<div class="shrink-0 px-5 sm:px-6 py-4 bg-white border-t border-[#E5E7EB] flex flex-wrap items-center justify-between gap-2">' +
+            (state.stationModalMode === 'edit'
+              ? '<button type="button" id="st-modal-delete" class="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-full border border-[#FADAD7] bg-[#FFF8F7] hover:bg-[#FFF0EE] text-xs font-semibold text-[#C84F49] whitespace-nowrap">' + (ICONS.trash || '') + '<span>Delete Station</span></button>'
+              : '<span></span>') +
+            '<div class="flex items-center gap-2 ml-auto">' +
+              '<button type="button" id="st-modal-cancel" class="h-10 px-4 rounded-full border border-[#DCE5DC] text-xs font-semibold">Cancel</button>' +
+              '<button type="submit" id="st-modal-submit" class="h-10 px-5 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold">' + (state.stationModalMode === 'create' ? 'Create Station' : 'Save Changes') + '</button>' +
+            '</div>' +
           '</div>' +
         '</form>' +
       '</div>';
@@ -1954,6 +1965,15 @@ _DASHBOARD_JS = r"""
     };
     document.getElementById('st-modal-close').onclick = closeFn;
     document.getElementById('st-modal-cancel').onclick = closeFn;
+    var delFromEditBtn = document.getElementById('st-modal-delete');
+    if (delFromEditBtn) {
+      delFromEditBtn.onclick = function() {
+        var targetCode = state.editingCode;
+        var stObj = (state.adminStations || []).find(function(x) { return x.station_code === targetCode; });
+        closeFn();
+        if (stObj) openDeleteStationModal(stObj);
+      };
+    }
     document.getElementById('st-modal-backdrop').onclick = function(e) {
       if (e.target && e.target.id === 'st-modal-backdrop') closeFn();
     };
@@ -2523,6 +2543,139 @@ _DASHBOARD_JS = r"""
     };
   }
 
+  function openDeleteStationModal(st) {
+    state.deleteModalStation = st;
+    state.deleteModalBusy = false;
+    state.deleteModalError = null;
+    state.deleteModalRequiresForce = false;
+    renderDeleteStationModal();
+  }
+
+  function renderDeleteStationModal() {
+    var modal = document.getElementById('station-delete-modal');
+    if (!modal) return;
+    var st = state.deleteModalStation;
+    if (!st) {
+      modal.classList.add('hidden');
+      modal.innerHTML = '';
+      return;
+    }
+
+    var flCount = (st.floors || []).length;
+    var areaCount = (st.floors || []).reduce(function(s, f) { return s + (f.disposal_areas || []).length; }, 0);
+    var binCount = (st.bins || []).length;
+    var needsForce = Boolean(state.deleteModalRequiresForce);
+
+    modal.innerHTML =
+      '<div id="del-st-backdrop" class="fixed inset-0 z-[1150] flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">' +
+        '<div class="w-full max-w-md rounded-2xl bg-white border border-[#FADAD7] shadow-2xl overflow-hidden">' +
+          '<div class="px-5 py-4 border-b border-[#F5E0DD] bg-[#FFF8F7] flex items-center justify-between gap-2">' +
+            '<h3 class="font-jakarta text-sm font-bold text-[#991B1B] inline-flex items-center gap-2"><span>' + (ICONS.trash || '') + '</span><span>' + (needsForce ? 'Station Has Historical Records' : 'Delete Waste Station') + '</span></h3>' +
+            '<button type="button" id="del-st-close" class="text-xs text-[#65736A] hover:text-[#14231B]">✕</button>' +
+          '</div>' +
+          '<div class="p-5 space-y-3.5 text-xs">' +
+            '<div class="p-3.5 rounded-xl bg-[#F8F9F6] border border-[#E5EAE4] space-y-1.5">' +
+              '<div class="flex justify-between gap-2"><span class="text-[#65736A]">Station:</span><span class="font-bold text-[#14231B] text-right">' + esc(st.station_name) + '</span></div>' +
+              '<div class="flex justify-between gap-2"><span class="text-[#65736A]">Code:</span><span class="font-mono font-semibold text-[#14231B]">' + esc(st.station_code) + '</span></div>' +
+              '<div class="flex justify-between gap-2"><span class="text-[#65736A]">Hierarchy:</span><span class="font-mono font-semibold text-[#176B45]">' + flCount + 'F · ' + areaCount + 'A · ' + binCount + 'B</span></div>' +
+            '</div>' +
+            (state.deleteModalError
+              ? '<div class="p-3 rounded-xl bg-[#FFF0EE] border border-[#FADAD7] text-[#B93832] leading-relaxed">' + esc(state.deleteModalError) + '</div>'
+              : '<p class="text-[#55645C] leading-relaxed m-0">This permanently removes the station, its floors, disposal areas, bins, and janitor assignments from Supabase. This action cannot be undone.</p>') +
+          '</div>' +
+          '<div class="px-5 py-4 bg-white border-t border-[#E5EAE4] flex flex-wrap items-center justify-end gap-2">' +
+            '<button type="button" id="del-st-cancel" ' + (state.deleteModalBusy ? 'disabled' : '') + ' class="h-9 px-4 rounded-full border border-[#DCE5DC] text-xs font-semibold text-[#4B5B52]">Cancel</button>' +
+            (needsForce && st.is_active
+              ? '<button type="button" id="del-st-deactivate" ' + (state.deleteModalBusy ? 'disabled' : '') + ' class="h-9 px-4 rounded-full border border-[#14532D] bg-[#EEF5F0] hover:bg-[#DCECE1] text-[#14532D] text-xs font-semibold whitespace-nowrap">Deactivate Instead</button>'
+              : '') +
+            '<button type="button" id="del-st-confirm" ' + (state.deleteModalBusy ? 'disabled' : '') + ' class="h-9 px-4 rounded-full bg-[#C84F49] hover:bg-[#A63D38] text-white text-xs font-semibold disabled:opacity-60 whitespace-nowrap">' +
+              (state.deleteModalBusy ? 'Deleting...' : (needsForce ? 'Force Delete Everything' : 'Delete Permanently')) +
+            '</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    modal.classList.remove('hidden');
+
+    var closeDel = function() {
+      if (state.deleteModalBusy) return;
+      state.deleteModalStation = null;
+      state.deleteModalError = null;
+      state.deleteModalRequiresForce = false;
+      renderDeleteStationModal();
+    };
+    document.getElementById('del-st-close').onclick = closeDel;
+    document.getElementById('del-st-cancel').onclick = closeDel;
+    document.getElementById('del-st-backdrop').onclick = function(e) {
+      if (e.target && e.target.id === 'del-st-backdrop') closeDel();
+    };
+
+    var deactBtn = document.getElementById('del-st-deactivate');
+    if (deactBtn) {
+      deactBtn.onclick = async function() {
+        if (state.deleteModalBusy) return;
+        state.deleteModalBusy = true;
+        renderDeleteStationModal();
+        try {
+          var res = await apiFetch('/api/admin/stations/' + encodeURIComponent(st.station_code), {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              station_name: st.station_name,
+              location_name: st.location_name || st.station_name,
+              campus_zone: st.campus_zone || 'ON_CAMPUS',
+              description: st.description || null,
+              latitude: st.latitude != null ? st.latitude : null,
+              longitude: st.longitude != null ? st.longitude : null,
+              is_active: false
+            })
+          });
+          var body = await res.json().catch(function() { return {}; });
+          if (!res.ok) throw new Error(body.detail || ('Deactivate failed (HTTP ' + res.status + ')'));
+          showToast('Deactivated station ' + st.station_code + ' (history preserved).');
+          state.deleteModalBusy = false;
+          closeDel();
+          await Promise.all([loadAdminStations(), fetchCoreData(false)]);
+        } catch (err) {
+          state.deleteModalBusy = false;
+          state.deleteModalError = err.message || 'Failed to deactivate station.';
+          renderDeleteStationModal();
+        }
+      };
+    }
+
+    document.getElementById('del-st-confirm').onclick = async function() {
+      if (state.deleteModalBusy) return;
+      state.deleteModalBusy = true;
+      state.deleteModalError = null;
+      renderDeleteStationModal();
+      try {
+        var qs = state.deleteModalRequiresForce ? '?force=true' : '';
+        var res = await apiFetch('/api/admin/stations/' + encodeURIComponent(st.station_code) + qs, {
+          method: 'DELETE'
+        });
+        var body = await res.json().catch(function() { return {}; });
+        if (res.status === 409 && !state.deleteModalRequiresForce) {
+          state.deleteModalBusy = false;
+          state.deleteModalRequiresForce = true;
+          state.deleteModalError = body.detail || 'This station has historical records. Deactivate it or force delete permanently.';
+          renderDeleteStationModal();
+          return;
+        }
+        if (!res.ok) throw new Error(body.detail || ('Failed to delete station (HTTP ' + res.status + ')'));
+        if (state.stationFilter === st.station_code) state.stationFilter = 'all';
+        if (state.focusedStationId === st.station_code) state.focusedStationId = null;
+        showToast('Deleted station ' + st.station_code + ' (' + st.station_name + ').');
+        state.deleteModalBusy = false;
+        closeDel();
+        await Promise.all([loadAdminStations(), fetchCoreData(false)]);
+      } catch (err) {
+        state.deleteModalBusy = false;
+        state.deleteModalError = err.message || 'Failed to delete station.';
+        renderDeleteStationModal();
+      }
+    };
+  }
+
   /* =====================================================================
    * MAIN RENDER, SCROLL PRESERVATION & IN-PLACE LIVE UPDATES
    * ===================================================================== */
@@ -2713,6 +2866,14 @@ _DASHBOARD_JS = r"""
         state.stationGpsError = null;
         state.stationGpsStatus = null;
         renderStationModal();
+      };
+    });
+    container.querySelectorAll('[data-delete-station]').forEach(function(btn) {
+      btn.onclick = function() {
+        var code = btn.getAttribute('data-delete-station');
+        var st = state.adminStations.find(function(x) { return x.station_code === code; });
+        if (!st) return;
+        openDeleteStationModal(st);
       };
     });
   }
@@ -3245,6 +3406,7 @@ _DASHBOARD_JS = r"""
 
   document.addEventListener('keydown', function(e) {
     if (e.key === 'Escape') {
+      if (state.deleteModalStation && !state.deleteModalBusy) { state.deleteModalStation = null; state.deleteModalError = null; state.deleteModalRequiresForce = false; renderDeleteStationModal(); }
       if (state.stationModalMode) { state.stationModalMode = null; state.stationForm = null; renderStationModal(); }
       if (state.provisionModalStation) { state.provisionModalStation = null; renderProvisionModal(); }
       if (state.priorityModalItem && !state.priorityModalBusy) { state.priorityModalItem = null; renderPriorityModal(); }
@@ -3298,6 +3460,7 @@ def render_dashboard_page(*, current_user: Dict[str, Any]) -> str:
             id="dash-content-root",
         ),
         div(id="station-crud-modal", class_="hidden"),
+        div(id="station-delete-modal", class_="hidden"),
         div(id="station-provision-modal", class_="hidden"),
         div(id="priority-empty-modal", class_="hidden"),
         raw(f'<script id="dashboard-boot-data" type="application/json">{boot_json}</script>'),
