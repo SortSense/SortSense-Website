@@ -166,9 +166,10 @@ img, svg { max-width: 100%; }
 }
 .site-header.is-scrolled {
   margin-top: 8px; margin-inline: auto; height: 56px; max-width: min(1160px, calc(100% - 24px));
-  border-radius: 9999px; background: rgba(255, 255, 255, 0.94);
+  border-radius: 9999px; background: rgba(255, 255, 255, 0.96);
   border: 1px solid rgba(225, 232, 225, 0.95);
-  box-shadow: 0 12px 34px rgba(15, 76, 53, 0.09), 0 2px 6px rgba(0, 0, 0, 0.04);
+  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 12px 32px rgba(15, 76, 53, 0.12), 0 2px 6px rgba(0, 0, 0, 0.05);
 }
 .site-header.is-scrolled .site-header-inner {
   padding-left: 1rem;

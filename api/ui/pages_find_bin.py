@@ -48,6 +48,8 @@ _FIND_BIN_JS = r"""
     onlyAvailable: false,
     sortBy: 'recommended',
     selectedId: null,
+    mobileView: 'map',
+    mobilePinPreviewId: null,
     userLocation: null,
     error: initial.error || null
   };
@@ -330,10 +332,114 @@ _FIND_BIN_JS = r"""
       );
       marker.on('click', function() {
         state.selectedId = st.station_id;
+        if (window.innerWidth < 1024) {
+          state.mobilePinPreviewId = st.station_id;
+          marker.closePopup();
+        }
         renderAll(false);
       });
       marker.addTo(markersLayer);
     });
+  }
+
+  function renderMobilePinSheet(filtered) {
+    var sheet = document.getElementById('locator-mobile-pin-sheet');
+    if (!sheet) return;
+    if (state.mobileView !== 'map' || !state.mobilePinPreviewId) {
+      sheet.classList.add('hidden');
+      sheet.innerHTML = '';
+      return;
+    }
+    var st = filtered.find(function(x) { return x.station_id === state.mobilePinPreviewId; });
+    if (!st) {
+      state.mobilePinPreviewId = null;
+      sheet.classList.add('hidden');
+      sheet.innerHTML = '';
+      return;
+    }
+
+    var bins = (st.bins || []).filter(function(b) {
+      return state.category === 'all' || b.category === state.category;
+    });
+    var binChips = bins.slice(0, 4).map(function(b) {
+      return (
+        '<span class="inline-flex items-center gap-1.5 rounded-full bg-[#F6F8F6] border border-[#E5EAE4] px-2.5 py-1 text-[11px] font-medium text-[#2F3F36]">' +
+          '<span class="h-2 w-2 rounded-full shrink-0" style="background-color:' + (CAT_COLORS[b.category] || '#776F68') + '"></span>' +
+          '<span>' + esc(b.label) + '</span>' +
+          statusBadgeHtml(b.status) +
+        '</span>'
+      );
+    }).join('');
+
+    var distHtml = st.distance_meters != null
+      ? '<span class="inline-flex text-[11px] font-semibold text-[#14532D] bg-[#EEF5F0] px-2.5 py-0.5 rounded-full">' + st.distance_meters + 'm · ' + st.walk_minutes + ' min walk</span>'
+      : '';
+
+    var dirUrl = buildGoogleMapsDirectionsUrl(st);
+    var dirBtn = dirUrl
+      ? '<a href="' + esc(dirUrl) + '" target="_blank" rel="noopener noreferrer" class="flex-1 inline-flex items-center justify-center gap-1.5 h-10 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F5F8F5] text-[#2F3F36] px-4 text-xs font-semibold transition-colors whitespace-nowrap">Directions</a>'
+      : '<span class="flex-1 inline-flex items-center justify-center h-10 rounded-full border border-[#E6ECE6] bg-[#F8FAF8] px-4 text-xs font-semibold text-[#8A9890] cursor-not-allowed whitespace-nowrap">Directions unavailable</span>';
+
+    sheet.innerHTML =
+      '<div class="rounded-2xl border border-[#14532D]/30 bg-white p-4 shadow-lg space-y-3 text-left">' +
+        '<div class="flex items-start justify-between gap-2">' +
+          '<div class="min-w-0 flex-1">' +
+            '<div class="flex flex-wrap items-center gap-1.5">' +
+              '<h3 class="font-jakarta text-sm font-bold text-[#14231B] truncate">' + esc(st.name) + '</h3>' +
+              '<span class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#F2F5F2] text-[#617067]">' + esc(st.station_id) + '</span>' +
+            '</div>' +
+            (st.landmark ? '<p class="text-[11px] text-[#617067] mt-0.5 truncate m-0">' + esc(st.landmark) + '</p>' : '') +
+          '</div>' +
+          '<div class="flex items-center gap-1.5 shrink-0">' +
+            '<span class="text-[11px] font-bold px-2 py-0.5 rounded-full ' +
+              (st.available_bins > 0 ? 'bg-[#E9F4EC] text-[#14532D]' : 'bg-[#F3F6F3] text-[#65736A]') + '">' +
+              (st.available_bins || 0) + '/' + (st.total_bins || 0) + ' open</span>' +
+            '<button type="button" id="locator-pin-sheet-close" aria-label="Close station summary" class="h-7 w-7 rounded-full border border-[#E5EAE4] bg-[#F8FAF8] text-[#55655C] hover:text-[#14231B] grid place-items-center text-xs">✕</button>' +
+          '</div>' +
+        '</div>' +
+        (distHtml ? '<div>' + distHtml + '</div>' : '') +
+        (binChips ? '<div class="flex flex-wrap items-center gap-1.5">' + binChips + '</div>' : '') +
+        '<div class="pt-2.5 border-t border-[#EDF1ED] flex items-center gap-2">' +
+          '<a href="/stations/' + encodeURIComponent(st.station_id) + '" class="flex-1 inline-flex items-center justify-center gap-1 h-10 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white px-4 text-xs font-bold transition-colors whitespace-nowrap">View details →</a>' +
+          dirBtn +
+        '</div>' +
+      '</div>';
+    sheet.classList.remove('hidden');
+
+    var closeBtn = document.getElementById('locator-pin-sheet-close');
+    if (closeBtn) {
+      closeBtn.addEventListener('click', function() {
+        state.mobilePinPreviewId = null;
+        renderMobilePinSheet(filtered);
+      });
+    }
+  }
+
+  function syncMobileViewPanels() {
+    var mapPanel = document.getElementById('locator-map-panel');
+    var listPanel = document.getElementById('locator-list-panel');
+    var isMap = state.mobileView !== 'list';
+
+    if (mapPanel) {
+      mapPanel.classList.toggle('hidden', !isMap);
+      mapPanel.classList.toggle('block', isMap);
+    }
+    if (listPanel) {
+      listPanel.classList.toggle('hidden', isMap);
+      listPanel.classList.toggle('flex', !isMap);
+    }
+
+    document.querySelectorAll('[data-mobile-view]').forEach(function(btn) {
+      var mode = btn.getAttribute('data-mobile-view');
+      var active = mode === (isMap ? 'map' : 'list');
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      btn.className = 'flex-1 inline-flex items-center justify-center gap-1.5 h-9 rounded-full text-xs font-semibold transition-colors whitespace-nowrap ' +
+        (active ? 'bg-[#14532D] text-white shadow-sm' : 'text-[#55655C] hover:text-[#14532D]');
+    });
+
+    if (isMap && map) {
+      setTimeout(function() { if (map) map.invalidateSize(); }, 60);
+    }
   }
 
   function focusStationOnMap(st) {
@@ -355,6 +461,10 @@ _FIND_BIN_JS = r"""
     }
     if (countEl) {
       countEl.textContent = filtered.length + ' ' + (filtered.length === 1 ? 'station' : 'stations');
+    }
+    var mobListCountEl = document.getElementById('locator-mobile-list-count');
+    if (mobListCountEl) {
+      mobListCountEl.textContent = String(filtered.length);
     }
     if (!listEl) return;
 
@@ -440,6 +550,11 @@ _FIND_BIN_JS = r"""
         var sid = card.getAttribute('data-station-card');
         state.selectedId = sid;
         var found = filtered.find(function(x) { return x.station_id === sid; });
+        if (window.innerWidth < 1024 && found && found.has_valid_coordinates) {
+          state.mobileView = 'map';
+          state.mobilePinPreviewId = sid;
+          syncMobileViewPanels();
+        }
         renderAll(false);
         if (found) focusStationOnMap(found);
       });
@@ -450,7 +565,7 @@ _FIND_BIN_JS = r"""
     document.querySelectorAll('[data-cat-pill]').forEach(function(btn) {
       var slug = btn.getAttribute('data-cat-pill');
       var active = slug === state.category;
-      btn.className = 'inline-flex items-center justify-center rounded-full h-9 px-3.5 text-xs font-semibold transition-colors border whitespace-nowrap ' +
+      btn.className = 'inline-flex items-center justify-center rounded-full h-9 px-3.5 text-xs font-semibold transition-colors border whitespace-nowrap shrink-0 ' +
         (active
           ? 'bg-[#14532D] text-white border-[#14532D] shadow-sm'
           : 'bg-white text-[#48574E] border-[#DCE5DC] hover:bg-[#F2F7F3] hover:text-[#14532D]');
@@ -465,6 +580,7 @@ _FIND_BIN_JS = r"""
     }
     renderList(filtered);
     renderMap(filtered);
+    renderMobilePinSheet(filtered);
     if (recenter && map) {
       var target = filtered.find(function(s) { return s.station_id === state.selectedId && s.has_valid_coordinates; });
       if (target) map.setView(target.coordinates, 16);
@@ -551,7 +667,26 @@ _FIND_BIN_JS = r"""
     refreshBtn.addEventListener('click', function() { refreshLiveStations(); });
   }
 
+  document.querySelectorAll('[data-mobile-view]').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      var nextMode = btn.getAttribute('data-mobile-view') || 'map';
+      state.mobileView = nextMode;
+      syncMobileViewPanels();
+      renderMobilePinSheet(getFilteredStations());
+    });
+  });
+
+  if (map) {
+    map.on('click', function() {
+      if (state.mobilePinPreviewId) {
+        state.mobilePinPreviewId = null;
+        renderMobilePinSheet(getFilteredStations());
+      }
+    });
+  }
+
   syncCategoryPills();
+  syncMobileViewPanels();
   renderAll(true);
   setInterval(function() {
     if (!document.hidden) refreshLiveStations();
@@ -590,14 +725,14 @@ def render_find_bin_page(
             "All streams",
             type="button",
             data_cat_pill="all",
-            class_="inline-flex items-center justify-center rounded-full h-9 px-3.5 text-xs font-semibold transition-colors border whitespace-nowrap bg-[#14532D] text-white border-[#14532D] shadow-sm",
+            class_="inline-flex items-center justify-center rounded-full h-9 px-3.5 text-xs font-semibold transition-colors border whitespace-nowrap shrink-0 bg-[#14532D] text-white border-[#14532D] shadow-sm",
         )
     ] + [
         button(
             cat["name"],
             type="button",
             data_cat_pill=cat["slug"],
-            class_="inline-flex items-center justify-center rounded-full h-9 px-3.5 text-xs font-semibold transition-colors border whitespace-nowrap bg-white text-[#48574E] border-[#DCE5DC] hover:bg-[#F2F7F3] hover:text-[#14532D]",
+            class_="inline-flex items-center justify-center rounded-full h-9 px-3.5 text-xs font-semibold transition-colors border whitespace-nowrap shrink-0 bg-white text-[#48574E] border-[#DCE5DC] hover:bg-[#F2F7F3] hover:text-[#14532D]",
         )
         for cat in CATEGORY_CATALOG
     ]
@@ -688,15 +823,44 @@ def render_find_bin_page(
                 id="locator-filter-row-1",
                 class_="mt-4 pt-4 border-t border-[#EDF1EC] flex flex-col lg:flex-row lg:items-center justify-between gap-3",
             ),
-            # Row 2: Waste-Stream Filter Pills
+            # Row 2: Waste-Stream Filter Pills (single-row horizontal scroll on mobile, wrapped on sm+)
             div(
                 span(
                     "Waste stream:",
-                    class_="text-[11px] font-bold uppercase tracking-wider text-[#6B7A71] mr-1 whitespace-nowrap",
+                    class_="text-[11px] font-bold uppercase tracking-wider text-[#6B7A71] sm:mr-1 whitespace-nowrap shrink-0",
                 ),
-                div(*cat_pills, class_="flex flex-wrap items-center gap-2"),
+                div(
+                    *cat_pills,
+                    class_="mobile-h-scroll flex flex-nowrap sm:flex-wrap items-center justify-start gap-2 pb-1 -mx-1 px-1 overflow-x-auto scrollbar-none min-w-0 max-w-full",
+                ),
                 id="locator-filter-row-2",
-                class_="mt-3 pt-3 border-t border-[#F1F5F1] flex flex-wrap items-center gap-2",
+                class_="mt-3 pt-3 border-t border-[#F1F5F1] flex flex-col sm:flex-row sm:items-center gap-2 min-w-0 scroll-mt-24",
+            ),
+            # Mobile Map / List View Toggle (< lg only)
+            div(
+                div(
+                    button(
+                        icons.map_pin(13),
+                        span("Map"),
+                        type="button",
+                        data_mobile_view="map",
+                        aria_pressed="true",
+                        class_="flex-1 inline-flex items-center justify-center gap-1.5 h-9 rounded-full text-xs font-semibold transition-colors whitespace-nowrap bg-[#14532D] text-white shadow-sm",
+                    ),
+                    button(
+                        icons.list_icon(13) if hasattr(icons, "list_icon") else raw(
+                            '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/></svg>'
+                        ),
+                        span("List (", span(str(len(normalized)), id="locator-mobile-list-count"), ")"),
+                        type="button",
+                        data_mobile_view="list",
+                        aria_pressed="false",
+                        class_="flex-1 inline-flex items-center justify-center gap-1.5 h-9 rounded-full text-xs font-semibold transition-colors whitespace-nowrap text-[#55655C] hover:text-[#14532D]",
+                    ),
+                    class_="w-full flex items-center gap-1 rounded-full bg-[#F4F7F4] border border-[#E2EAE2] p-1",
+                ),
+                id="locator-mobile-toggle",
+                class_="mt-3 pt-3 border-t border-[#F1F5F1] flex lg:hidden items-center",
             ),
             div(
                 id="locator-error",
@@ -704,36 +868,42 @@ def render_find_bin_page(
                 class_="hidden mt-3 px-3.5 py-2.5 rounded-xl bg-[#FFF0EE] border border-[#FADAD7] text-xs font-medium text-[#B93832]",
             ),
             id="locator-filter-bar",
-            class_="relative z-10 bg-white rounded-2xl border border-[#E5EAE4] p-4 sm:p-5 shadow-[0_1px_3px_rgba(20,83,45,0.03)]",
+            class_="relative z-10 w-full min-w-0 max-w-full bg-white rounded-2xl border border-[#E5EAE4] p-4 sm:p-5 shadow-[0_1px_3px_rgba(20,83,45,0.03)] scroll-mt-24",
         ),
-        # Split Map + Scrollable Station Cards Grid (viewport-fitted with internal scroll padding & soft edge fades)
+        # Mobile Map/List Toggle View (< lg) + Desktop Split Map & Scrollable Cards Grid (lg+)
         section(
             div(
                 div(
                     id="campus-locator-map",
-                    class_="w-full h-[320px] sm:h-[420px] lg:h-[calc(100vh-285px)] lg:min-h-[500px] lg:max-h-[680px] rounded-2xl border border-[#DCE5DC] overflow-hidden bg-[#E9F0EA] relative z-0 isolate",
+                    class_="w-full h-[65vh] min-h-[380px] max-h-[620px] lg:h-[calc(100vh-285px)] lg:min-h-[500px] lg:max-h-[680px] rounded-2xl border border-[#DCE5DC] overflow-hidden bg-[#E9F0EA] relative z-0 isolate",
                 ),
-                class_="lg:col-span-7 min-w-0",
+                div(
+                    id="locator-mobile-pin-sheet",
+                    class_="lg:hidden mt-3 hidden",
+                ),
+                id="locator-map-panel",
+                class_="block lg:block lg:col-span-7 min-w-0",
             ),
             div(
                 div(
                     aria_hidden="true",
-                    class_="hidden lg:block pointer-events-none absolute top-0 left-0 right-2 h-4 bg-gradient-to-b from-[#F7F8F4] to-transparent z-10 rounded-t-xl",
+                    class_="hidden lg:block pointer-events-none absolute top-0 left-0 right-2 h-4 bg-gradient-to-b from-[#f8f9f5] to-transparent z-10 rounded-t-xl",
                 ),
                 div(
                     id="locator-station-list",
-                    class_="flex-1 min-h-0 space-y-3 max-h-[560px] lg:max-h-none overflow-y-auto pt-3 pb-7 px-1.5 sm:px-2 scroll-pt-3 scroll-pb-7 scrollbar-none",
+                    class_="max-h-[560px] lg:max-h-none overflow-y-auto space-y-3 pt-1 pb-6 pr-1.5 lg:flex-1 lg:min-h-0 lg:pt-3 lg:pb-6 lg:px-2 scroll-pt-3 scroll-pb-6",
                 ),
                 div(
                     aria_hidden="true",
-                    class_="hidden lg:block pointer-events-none absolute bottom-0 left-0 right-2 h-6 bg-gradient-to-t from-[#F7F8F4] to-transparent z-10 rounded-b-xl",
+                    class_="pointer-events-none absolute bottom-0 left-0 right-2 h-10 bg-gradient-to-t from-[#f8f9f5] to-transparent z-10 rounded-b-xl",
                 ),
-                class_="lg:col-span-5 relative flex flex-col min-w-0 min-h-0 lg:h-[calc(100vh-285px)] lg:min-h-[500px] lg:max-h-[680px]",
+                id="locator-list-panel",
+                class_="hidden lg:flex lg:col-span-5 relative flex-col min-w-0 lg:min-h-0 lg:h-[calc(100vh-285px)] lg:min-h-[500px] lg:max-h-[680px]",
             ),
             class_="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch min-h-0",
         ),
         raw(f'<script id="locator-initial-data" type="application/json">{payload_json}</script>'),
-        class_="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-12 pt-5 pb-8 space-y-5 overflow-x-clip",
+        class_="flex-1 w-full min-w-0 max-w-6xl mx-auto px-4 sm:px-6 lg:px-12 pt-5 sm:pt-7 pb-6 sm:pb-8 space-y-5 overflow-x-clip",
     )
 
     return render_page_shell(

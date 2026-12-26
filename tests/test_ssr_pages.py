@@ -211,8 +211,18 @@ class TestPurePythonLoginFindBinAndDashboard:
         assert 'id="locator-filter-row-2"' in html
         assert "lg:max-w-md" in html
         assert "pl-10 pr-4" in html
-        assert "scroll-pt-3 scroll-pb-7" in html
-        assert "pt-3 pb-7 px-1.5 sm:px-2" in html
+        # Mobile Find a Bin polish: single-row scrollable waste-stream pills, Map/List toggle, pin summary sheet, unclipped list
+        assert "mobile-h-scroll flex flex-nowrap sm:flex-wrap items-center justify-start gap-2 pb-1 -mx-1 px-1 overflow-x-auto scrollbar-none" in html
+        assert "whitespace-nowrap shrink-0" in html
+        assert 'id="locator-mobile-toggle"' in html
+        assert 'data-mobile-view="map"' in html
+        assert 'data-mobile-view="list"' in html
+        assert 'id="locator-mobile-list-count"' in html
+        assert 'id="locator-mobile-pin-sheet"' in html
+        assert "h-[65vh]" in html
+        assert "max-h-[560px] lg:max-h-none overflow-y-auto space-y-3 pt-1 pb-6" in html
+        assert "h-10 bg-gradient-to-t from-[#f8f9f5] to-transparent" in html
+        assert "pt-5 sm:pt-7 pb-6 sm:pb-8" in html
         assert "lg:h-[calc(100vh-285px)]" in html
         assert "pointer-events-none" in html
         assert "relative z-0 isolate" in html
