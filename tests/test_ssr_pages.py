@@ -408,6 +408,8 @@ class TestPurePythonLoginFindBinAndDashboard:
         assert 'data-dash-tab="stations"' not in dash_jan.text
         assert 'data-dash-tab="analytics"' not in dash_jan.text
         assert 'data-dash-tab="disposal-history"' not in dash_jan.text
+        assert "var adminKpiCards = isAdmin" in dash_jan.text
+        assert "Field dispatch view" not in dash_jan.text
 
         # Authenticated non-staff USER sees 403 Access Denied
         user_cookie = encode_supabase_cookie_value(
