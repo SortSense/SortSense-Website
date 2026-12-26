@@ -1374,14 +1374,20 @@ _DASHBOARD_JS = r"""
 
     var simBins = [];
     (state.adminStations || []).forEach(function(st) {
+      var isHwStation = String(st.station_code || '').toUpperCase() === 'NTHU-SHUIMU';
       (st.bins || []).forEach(function(b) {
         if (b && b.bin_id && b.is_active !== false) {
           simBins.push({
             bin_id: b.bin_id,
-            label: st.station_code + ' — ' + (b.category_name || 'Bin') + ' (' + String(b.bin_id).slice(0, 8) + ')'
+            isHw: isHwStation,
+            label: st.station_code + ' — ' + (b.category_name || 'Bin') + ' (' + String(b.bin_id).slice(0, 8) + ')' + (isHwStation ? ' [Physical Sensor]' : '')
           });
         }
       });
+    });
+    simBins.sort(function(a, b) {
+      if (a.isHw !== b.isHw) return a.isHw ? 1 : -1;
+      return a.label.localeCompare(b.label);
     });
     if (!state.simBinId && simBins.length > 0) state.simBinId = simBins[0].bin_id;
 
