@@ -326,7 +326,7 @@ class TestPurePythonLoginFindBinAndDashboard:
         assert "grid-cols-1 sm:grid-cols-2 gap-3 pb-2" in dash_admin.text
         assert "getStationCompartments(" in dash_admin.text
         assert "Reset all 4 compartments at once:" not in dash_admin.text
-        assert "min-w-0 h-full flex flex-col bg-white rounded-2xl border border-[#E5EAE4] p-5 gap-4" in dash_admin.text
+        assert "min-w-0 h-full flex flex-col bg-white rounded-2xl border border-[#E5EAE4] p-4 sm:p-5 gap-4" in dash_admin.text
         assert "mt-auto pt-3.5 border-t border-[#EFF3EE]" in dash_admin.text
         assert "max-h-[400px] overflow-y-auto overflow-x-auto" in dash_admin.text
         assert 'id="hw-search"' in dash_admin.text
@@ -334,6 +334,21 @@ class TestPurePythonLoginFindBinAndDashboard:
         assert 'id="jan-stations-scroll"' in dash_admin.text
         assert 'id="jan-station-search"' in dash_admin.text
         assert "max-h-[450px] overflow-y-auto overflow-x-auto pb-3" in dash_admin.text
+        # Mobile UI polish: single-row header controls, single-line scrollable tabs & filter strips,
+        # compact mobile card views alongside desktop tables, and left-aligned sticky Mistake Matrix
+        assert "flex flex-nowrap items-center gap-2 w-full lg:w-auto lg:shrink-0 min-w-0" in dash_admin.text
+        assert '<span class="hidden sm:inline">Refresh</span>' in dash_admin.text
+        assert "flex flex-nowrap md:flex-wrap items-center gap-2 pt-3 pb-1 -mx-1 px-1 border-t border-[#EFF3EE] overflow-x-auto scrollbar-none" in dash_admin.text
+        assert 'id="reg-mobile-list"' in dash_admin.text
+        assert 'id="hw-mobile-list"' in dash_admin.text
+        assert 'id="disposal-mobile-list"' in dash_admin.text
+        assert 'data-scroll-key="analytics-audit-mobile"' in dash_admin.text
+        assert "block md:hidden" in dash_admin.text
+        assert "hidden md:block w-full" in dash_admin.text
+        assert "block w-full overflow-x-auto text-left pb-2" in dash_admin.text
+        assert "sticky left-0 z-10 bg-white" in dash_admin.text
+        assert "Pred ↓ / Bin →" in dash_admin.text
+        assert "flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto scrollbar-none" in dash_admin.text
         # Custom select styling across header and all dynamic dropdowns
         assert "ss-select appearance-none" in dash_admin.text
         assert "wrapSelect(" in dash_admin.text

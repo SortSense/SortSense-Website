@@ -254,7 +254,7 @@ def build_console_header_section(
                 data_dash_tab=tab_id,
                 aria_selected="true" if tab_id == "overview" else "false",
                 class_=(
-                    "inline-flex items-center gap-1.5 rounded-full min-h-[38px] px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap "
+                    "inline-flex items-center gap-1.5 rounded-full min-h-[38px] px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 "
                     + (
                         "bg-[#14532D] text-white shadow-sm"
                         if tab_id == "overview"
@@ -308,24 +308,25 @@ def build_console_header_section(
                         15,
                         "pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[#5E6D64] w-4 h-4",
                     ),
-                    class_="relative w-full sm:w-64 lg:w-72 max-w-full min-w-0",
+                    class_="relative flex-1 sm:flex-none sm:w-64 lg:w-72 max-w-full min-w-0",
                 ),
                 button(
                     span(icons.refresh_cw(14), id="dash-refresh-icon", class_="inline-flex"),
-                    span("Refresh"),
+                    span("Refresh", class_="hidden sm:inline"),
                     id="dash-refresh-btn",
                     type="button",
-                    class_="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F3F7F4] text-xs font-semibold text-[#14532D] transition-colors shrink-0",
+                    aria_label="Refresh telemetry",
+                    class_="inline-flex items-center justify-center gap-1.5 h-10 w-10 sm:w-auto sm:px-4 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F3F7F4] text-xs font-semibold text-[#14532D] transition-colors shrink-0",
                 ),
-                class_="flex flex-wrap items-center gap-2.5 w-full lg:w-auto lg:shrink-0 min-w-0",
+                class_="flex flex-nowrap items-center gap-2 w-full lg:w-auto lg:shrink-0 min-w-0",
             ),
-            class_="flex flex-col lg:flex-row lg:items-center justify-between gap-4",
+            class_="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 lg:gap-4",
         ),
         div(
             *tab_buttons,
             role="tablist",
             aria_label="Operations Console sections",
-            class_="flex flex-wrap items-center gap-1.5 pt-3 border-t border-[#EFF3EE]",
+            class_="flex flex-nowrap md:flex-wrap items-center gap-2 pt-3 pb-1 -mx-1 px-1 border-t border-[#EFF3EE] overflow-x-auto scrollbar-none",
         ),
         class_="bg-white rounded-2xl border border-[#E5EAE4] px-4 sm:px-5 py-4 shadow-[0_1px_3px_rgba(20,83,45,0.03)] space-y-4",
     )
