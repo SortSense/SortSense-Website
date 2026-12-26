@@ -345,6 +345,13 @@ class TestPurePythonLoginFindBinAndDashboard:
         assert "updateStationManagementLiveInPlace()" in dash_admin.text
         assert "captureScrollPositions(" in dash_admin.text
         assert "restoreScrollPositions(" in dash_admin.text
+        # Create/Edit Station modal live GPS auto-fill & draggable Leaflet mini-map pin picker
+        assert "leaflet" in dash_admin.text.lower()
+        assert 'id="st-f-gps-btn"' in dash_admin.text
+        assert "Use Current GPS" in dash_admin.text
+        assert "enableHighAccuracy: true, timeout: 10000" in dash_admin.text
+        assert 'id="st-f-map-picker"' in dash_admin.text
+        assert "draggable: true" in dash_admin.text
 
         # Already-signed-in staff visiting /login redirects straight to /dashboard
         login_redir = admin_client.get("/login", follow_redirects=False)

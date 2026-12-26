@@ -123,6 +123,9 @@ _DASHBOARD_JS = r"""
     stationModalError: null,
     stationPhotoError: null,
     stationUploadingPhoto: false,
+    stationGpsBusy: false,
+    stationGpsError: null,
+    stationGpsStatus: null,
     // ToF Simulator (inside Station Management)
     simBinId: '',
     simFillPct: '75',
@@ -1759,7 +1762,35 @@ _DASHBOARD_JS = r"""
     if (actEl) f.is_active = actEl.checked;
   }
 
+  var stationModalMap = null;
+  var stationModalMarker = null;
+
+  function destroyStationModalMap() {
+    if (stationModalMap) {
+      try { stationModalMap.remove(); } catch (e) {}
+      stationModalMap = null;
+      stationModalMarker = null;
+    }
+  }
+
+  function createModalPinIcon() {
+    if (typeof L === 'undefined') return null;
+    var svg = '<div style="width:34px;height:42px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 4px 10px rgba(15,40,28,0.3));">' +
+      '<svg width="34" height="42" viewBox="0 0 36 44" fill="none" xmlns="http://www.w3.org/2000/svg">' +
+      '<path d="M18 2C9.71573 2 3 8.71573 3 17C3 27.625 18 41.5 18 41.5C18 41.5 33 27.625 33 17C33 8.71573 26.2843 2 18 2Z" fill="#14532D" stroke="#FFFFFF" stroke-width="2.5"/>' +
+      '<circle cx="18" cy="16.5" r="5.5" fill="#FFFFFF"/>' +
+      '<circle cx="18" cy="16.5" r="2.4" fill="#14532D"/>' +
+      '</svg></div>';
+    return L.divIcon({
+      html: svg,
+      className: '',
+      iconSize: [34, 42],
+      iconAnchor: [17, 42]
+    });
+  }
+
   function renderStationModal() {
+    destroyStationModalMap();
     var modal = document.getElementById('station-crud-modal');
     if (!modal) return;
     if (!state.stationModalMode || !state.stationForm) {
@@ -1856,8 +1887,32 @@ _DASHBOARD_JS = r"""
                   false
                 ) +
               '</div>' +
-              '<div><label class="block font-semibold mb-1">Latitude</label><input id="st-f-lat" value="' + esc(f.latitude) + '" placeholder="24.7961" class="w-full h-9 px-3 rounded-xl border border-[#D1D5DB]" /></div>' +
-              '<div><label class="block font-semibold mb-1">Longitude</label><input id="st-f-lng" value="' + esc(f.longitude) + '" placeholder="120.9967" class="w-full h-9 px-3 rounded-xl border border-[#D1D5DB]" /></div>' +
+            '</div>' +
+            '<div class="rounded-xl border border-[#DCE5DC] bg-[#F8FAF8] p-3.5 space-y-3">' +
+              '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">' +
+                '<div class="min-w-0">' +
+                  '<div class="font-bold text-[#14231B] flex items-center gap-1.5">' + (ICONS.map_pin || '') + '<span>GPS Coordinates &amp; Campus Pin</span></div>' +
+                  '<div class="text-[11px] text-[#617067]">Use your device GPS on-site, click the map, or drag the pin to fine-tune.</div>' +
+                '</div>' +
+                '<div class="flex flex-wrap items-center gap-2 shrink-0">' +
+                  '<button type="button" id="st-f-gps-btn" ' + (state.stationGpsBusy ? 'disabled' : '') + ' class="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold shadow-sm transition-colors disabled:opacity-60 whitespace-nowrap">' +
+                    (ICONS.locate || '') + '<span id="st-f-gps-btn-label">' + (state.stationGpsBusy ? 'Locating...' : 'Use Current GPS') + '</span>' +
+                  '</button>' +
+                  '<button type="button" id="st-f-gps-clear" class="inline-flex items-center justify-center min-h-[38px] px-3 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F3F7F4] text-[11px] font-semibold text-[#55655C] whitespace-nowrap ' + ((f.latitude || f.longitude) ? '' : 'hidden') + '">Clear Pin</button>' +
+                '</div>' +
+              '</div>' +
+              '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
+                '<div><label class="block font-semibold text-[#14231B] mb-1">Latitude</label><input id="st-f-lat" type="text" inputmode="decimal" value="' + esc(f.latitude) + '" placeholder="24.796100" class="w-full h-9 px-3 rounded-xl border border-[#D1D5DB] bg-white font-mono text-xs focus:outline-none focus:border-[#14532D]" /></div>' +
+                '<div><label class="block font-semibold text-[#14231B] mb-1">Longitude</label><input id="st-f-lng" type="text" inputmode="decimal" value="' + esc(f.longitude) + '" placeholder="120.996700" class="w-full h-9 px-3 rounded-xl border border-[#D1D5DB] bg-white font-mono text-xs focus:outline-none focus:border-[#14532D]" /></div>' +
+              '</div>' +
+              '<div id="st-f-gps-feedback" class="' + (state.stationGpsError ? 'p-2.5 rounded-xl bg-[#FFF0EE] border border-[#FADAD7] text-[11px] font-medium text-[#B93832]' : (state.stationGpsStatus ? 'p-2.5 rounded-xl bg-[#E9F4EC] border border-[#CBE4D3] text-[11px] font-medium text-[#14532D]' : 'hidden')) + '">' + esc(state.stationGpsError || state.stationGpsStatus || '') + '</div>' +
+              '<div class="space-y-1.5">' +
+                '<div id="st-f-map-picker" class="w-full h-[210px] sm:h-[230px] rounded-xl border border-[#DCE5DC] overflow-hidden bg-[#E9F0EA] relative z-0 isolate"></div>' +
+                '<div class="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#617067]">' +
+                  '<span>Click anywhere on the map to drop a pin, or drag the marker to adjust.</span>' +
+                  '<span id="st-f-map-hint" class="font-mono">' + ((f.latitude && f.longitude) ? (esc(f.latitude) + ', ' + esc(f.longitude)) : 'Default view: NTHU Campus') + '</span>' +
+                '</div>' +
+              '</div>' +
             '</div>' +
             '<div><label class="block font-semibold mb-1">Description</label><input id="st-f-desc" value="' + esc(f.description) + '" placeholder="Optional landmark notes" class="w-full h-9 px-3 rounded-xl border border-[#D1D5DB]" /></div>' +
             '<div class="rounded-xl border border-[#DCE5DC] bg-[#F8FAF8] p-3.5 flex flex-wrap items-center gap-3">' +
@@ -1887,10 +1942,14 @@ _DASHBOARD_JS = r"""
     modal.classList.remove('hidden');
 
     var closeFn = function() {
+      destroyStationModalMap();
       state.stationModalMode = null;
       state.stationForm = null;
       state.stationModalError = null;
       state.stationPhotoError = null;
+      state.stationGpsBusy = false;
+      state.stationGpsError = null;
+      state.stationGpsStatus = null;
       renderStationModal();
     };
     document.getElementById('st-modal-close').onclick = closeFn;
@@ -1898,6 +1957,180 @@ _DASHBOARD_JS = r"""
     document.getElementById('st-modal-backdrop').onclick = function(e) {
       if (e.target && e.target.id === 'st-modal-backdrop') closeFn();
     };
+
+    // GPS Coordinates ("Use Current GPS") + 2-way interactive Leaflet mini-map pin picker
+    var latInput = document.getElementById('st-f-lat');
+    var lngInput = document.getElementById('st-f-lng');
+    var gpsBtn = document.getElementById('st-f-gps-btn');
+    var gpsBtnLabel = document.getElementById('st-f-gps-btn-label');
+    var gpsClearBtn = document.getElementById('st-f-gps-clear');
+    var gpsFeedback = document.getElementById('st-f-gps-feedback');
+    var mapHintEl = document.getElementById('st-f-map-hint');
+    var mapEl = document.getElementById('st-f-map-picker');
+
+    function setGpsFeedback(errMsg, okMsg) {
+      state.stationGpsError = errMsg || null;
+      state.stationGpsStatus = okMsg || null;
+      if (!gpsFeedback) return;
+      if (errMsg) {
+        gpsFeedback.className = 'p-2.5 rounded-xl bg-[#FFF0EE] border border-[#FADAD7] text-[11px] font-medium text-[#B93832]';
+        gpsFeedback.textContent = errMsg;
+      } else if (okMsg) {
+        gpsFeedback.className = 'p-2.5 rounded-xl bg-[#E9F4EC] border border-[#CBE4D3] text-[11px] font-medium text-[#14532D]';
+        gpsFeedback.textContent = okMsg;
+      } else {
+        gpsFeedback.className = 'hidden';
+        gpsFeedback.textContent = '';
+      }
+    }
+
+    function parseValidLatLng(latStr, lngStr) {
+      var la = parseFloat(String(latStr || '').trim());
+      var ln = parseFloat(String(lngStr || '').trim());
+      if (!isFinite(la) || !isFinite(ln)) return null;
+      if (la < -90 || la > 90 || ln < -180 || ln > 180) return null;
+      if (la === 0 && ln === 0) return null;
+      return [la, ln];
+    }
+
+    function placeOrMoveModalMarker(latNum, lngNum, shouldCenter) {
+      if (!stationModalMap || typeof L === 'undefined') return;
+      var pos = [latNum, lngNum];
+      if (!stationModalMarker) {
+        stationModalMarker = L.marker(pos, {
+          draggable: true,
+          icon: createModalPinIcon()
+        }).addTo(stationModalMap);
+        stationModalMarker.on('dragend', function() {
+          var ll = stationModalMarker.getLatLng();
+          applyModalCoords(ll.lat, ll.lng, false, 'Pin adjusted on map.');
+        });
+      } else {
+        stationModalMarker.setLatLng(pos);
+      }
+      if (shouldCenter) {
+        stationModalMap.setView(pos, Math.max(stationModalMap.getZoom(), 17), { animate: true });
+      }
+    }
+
+    function applyModalCoords(latNum, lngNum, shouldCenter, statusMsg) {
+      var latStr = Number(latNum).toFixed(6);
+      var lngStr = Number(lngNum).toFixed(6);
+      if (state.stationForm) {
+        state.stationForm.latitude = latStr;
+        state.stationForm.longitude = lngStr;
+      }
+      if (latInput) latInput.value = latStr;
+      if (lngInput) lngInput.value = lngStr;
+      if (mapHintEl) mapHintEl.textContent = latStr + ', ' + lngStr;
+      if (gpsClearBtn) gpsClearBtn.classList.remove('hidden');
+      placeOrMoveModalMarker(parseFloat(latStr), parseFloat(lngStr), shouldCenter);
+      if (statusMsg) setGpsFeedback(null, statusMsg);
+    }
+
+    if (mapEl && typeof L !== 'undefined') {
+      var initCoords = parseValidLatLng(f.latitude, f.longitude);
+      var centerLatLng = initCoords || [24.7946, 120.9956];
+      var initZoom = initCoords ? 17 : 16;
+      stationModalMap = L.map(mapEl, { zoomControl: true, scrollWheelZoom: true }).setView(centerLatLng, initZoom);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap'
+      }).addTo(stationModalMap);
+      if (initCoords) {
+        placeOrMoveModalMarker(initCoords[0], initCoords[1], false);
+      }
+      stationModalMap.on('click', function(e) {
+        if (!e || !e.latlng) return;
+        applyModalCoords(e.latlng.lat, e.latlng.lng, false, 'Pin dropped on map.');
+      });
+      setTimeout(function() {
+        if (stationModalMap) stationModalMap.invalidateSize();
+      }, 120);
+    } else if (mapEl) {
+      mapEl.innerHTML = '<div class="w-full h-full grid place-items-center text-[11px] text-[#617067] px-4 text-center">Map preview unavailable offline. Use Current GPS or enter coordinates manually.</div>';
+    }
+
+    function onManualCoordInput() {
+      var laStr = latInput ? latInput.value : '';
+      var lnStr = lngInput ? lngInput.value : '';
+      if (state.stationForm) {
+        state.stationForm.latitude = laStr;
+        state.stationForm.longitude = lnStr;
+      }
+      var parsed = parseValidLatLng(laStr, lnStr);
+      if (parsed) {
+        placeOrMoveModalMarker(parsed[0], parsed[1], true);
+        if (mapHintEl) mapHintEl.textContent = parsed[0].toFixed(6) + ', ' + parsed[1].toFixed(6);
+        if (gpsClearBtn) gpsClearBtn.classList.remove('hidden');
+        setGpsFeedback(null, null);
+      } else if (!laStr.trim() && !lnStr.trim()) {
+        if (stationModalMarker && stationModalMap) {
+          stationModalMap.removeLayer(stationModalMarker);
+          stationModalMarker = null;
+        }
+        if (mapHintEl) mapHintEl.textContent = 'Default view: NTHU Campus';
+        if (gpsClearBtn) gpsClearBtn.classList.add('hidden');
+      }
+    }
+    if (latInput) latInput.oninput = onManualCoordInput;
+    if (lngInput) lngInput.oninput = onManualCoordInput;
+
+    if (gpsClearBtn) {
+      gpsClearBtn.onclick = function() {
+        if (state.stationForm) {
+          state.stationForm.latitude = '';
+          state.stationForm.longitude = '';
+        }
+        if (latInput) latInput.value = '';
+        if (lngInput) lngInput.value = '';
+        if (stationModalMarker && stationModalMap) {
+          stationModalMap.removeLayer(stationModalMarker);
+          stationModalMarker = null;
+        }
+        if (mapHintEl) mapHintEl.textContent = 'Default view: NTHU Campus';
+        gpsClearBtn.classList.add('hidden');
+        setGpsFeedback(null, null);
+      };
+    }
+
+    if (gpsBtn) {
+      gpsBtn.onclick = function() {
+        if (state.stationGpsBusy) return;
+        if (!navigator.geolocation) {
+          setGpsFeedback('Geolocation is not supported by this browser. Click the map or enter Latitude/Longitude manually.', null);
+          return;
+        }
+        state.stationGpsBusy = true;
+        gpsBtn.disabled = true;
+        if (gpsBtnLabel) gpsBtnLabel.textContent = 'Locating...';
+        setGpsFeedback(null, null);
+        navigator.geolocation.getCurrentPosition(
+          function(pos) {
+            state.stationGpsBusy = false;
+            gpsBtn.disabled = false;
+            if (gpsBtnLabel) gpsBtnLabel.textContent = 'Use Current GPS';
+            var acc = pos.coords && isFinite(pos.coords.accuracy) ? (' (±' + Math.round(pos.coords.accuracy) + 'm)') : '';
+            applyModalCoords(pos.coords.latitude, pos.coords.longitude, true, 'Pinned from device GPS' + acc + '. Drag the pin to fine-tune if needed.');
+          },
+          function(err) {
+            state.stationGpsBusy = false;
+            gpsBtn.disabled = false;
+            if (gpsBtnLabel) gpsBtnLabel.textContent = 'Use Current GPS';
+            var msg = 'Could not capture device GPS. Click the map or enter coordinates manually.';
+            if (err && err.code === 1) {
+              msg = 'Location permission denied. Enable location access in your browser, drop a pin on the map, or enter coordinates manually.';
+            } else if (err && err.code === 2) {
+              msg = 'GPS position is currently unavailable on this device. Drop a pin on the map or enter coordinates manually.';
+            } else if (err && err.code === 3) {
+              msg = 'GPS request timed out after 10 seconds. Try again outdoors, drop a pin on the map, or enter coordinates manually.';
+            }
+            setGpsFeedback(msg, null);
+          },
+          { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+        );
+      };
+    }
 
     var rmPhoto = document.getElementById('st-f-remove-photo');
     if (rmPhoto) rmPhoto.onclick = function() {
@@ -2476,6 +2709,9 @@ _DASHBOARD_JS = r"""
         state.stationForm = adminStationToForm(st);
         state.stationModalError = null;
         state.stationPhotoError = null;
+        state.stationGpsBusy = false;
+        state.stationGpsError = null;
+        state.stationGpsStatus = null;
         renderStationModal();
       };
     });
@@ -2636,6 +2872,9 @@ _DASHBOARD_JS = r"""
       state.stationForm = makeDefaultStationForm();
       state.stationModalError = null;
       state.stationPhotoError = null;
+      state.stationGpsBusy = false;
+      state.stationGpsError = null;
+      state.stationGpsStatus = null;
       renderStationModal();
     };
     var regSearchEl = document.getElementById('reg-search');
@@ -3071,6 +3310,7 @@ def render_dashboard_page(*, current_user: Dict[str, Any]) -> str:
         active_path="/dashboard",
         content=content,
         current_user=current_user,
+        include_leaflet=True,
         docked_header=True,
         extra_scripts=_DASHBOARD_JS,
     )
