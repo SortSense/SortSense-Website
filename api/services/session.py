@@ -11,14 +11,35 @@ profile avatar, role badge, Operations Console link, and Sign Out action.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 import re
+import threading
+import time
+import weakref
 from typing import Any, Dict, List, Mapping, Optional
 from urllib.parse import unquote, urlparse
 
 BASE64_PREFIX = "base64-"
 _AUTH_COOKIE_RE = re.compile(r"^(sb-[A-Za-z0-9_-]+-auth-token)(?:\.(\d+))?$")
+_SESSION_CACHE_TTL_SECONDS = 30.0
+_SESSION_CACHE_MAX_SIZE = 256
+_SESSION_CACHE_LOCK = threading.Lock()
+_SESSION_USER_CACHE: Dict[str, tuple[Any, float, Dict[str, Any]]] = {}
+
+
+def _token_hash(access_token: str) -> str:
+    return hashlib.sha256(access_token.encode("utf-8")).hexdigest()
+
+
+def evict_cached_session_token(access_token: Optional[str]) -> None:
+    """Remove a signed-out token from the short-TTL SSR user cache."""
+    if not access_token:
+        return
+    th = _token_hash(access_token)
+    with _SESSION_CACHE_LOCK:
+        _SESSION_USER_CACHE.pop(th, None)
 
 
 def get_initials(full_name: Optional[str], email: Optional[str]) -> str:
@@ -178,11 +199,19 @@ def resolve_current_user_from_cookies(
             "initials": get_initials(display_name, email),
         }
 
-    if getattr(db_manager, "client", None) is None:
+    client_obj = getattr(db_manager, "client", None)
+    if client_obj is None:
         return None
 
+    th = _token_hash(access_token)
+    now_mono = time.monotonic()
+    with _SESSION_CACHE_LOCK:
+        cached = _SESSION_USER_CACHE.get(th)
+        if cached and cached[0]() is client_obj and now_mono < cached[1]:
+            return dict(cached[2])
+
     try:
-        user_resp = db_manager.client.auth.get_user(jwt=access_token)
+        user_resp = client_obj.auth.get_user(jwt=access_token)
     except Exception:
         return None
 
@@ -216,7 +245,7 @@ def resolve_current_user_from_cookies(
         pass
 
     display_name = full_name or (email.split("@")[0] if "@" in email else email) or "Campus User"
-    return {
+    result = {
         "user_id": str(user_id),
         "email": email,
         "full_name": display_name,
@@ -224,6 +253,15 @@ def resolve_current_user_from_cookies(
         "is_staff": role in ("ADMIN", "JANITOR"),
         "initials": get_initials(display_name, email),
     }
+    try:
+        c_ref = weakref.ref(client_obj)
+        with _SESSION_CACHE_LOCK:
+            if len(_SESSION_USER_CACHE) >= _SESSION_CACHE_MAX_SIZE:
+                _SESSION_USER_CACHE.clear()
+            _SESSION_USER_CACHE[th] = (c_ref, now_mono + _SESSION_CACHE_TTL_SECONDS, dict(result))
+    except TypeError:
+        pass
+    return result
 
 
 def extract_access_token_from_cookies(
