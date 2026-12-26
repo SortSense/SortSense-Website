@@ -211,10 +211,16 @@ class TestPurePythonLoginFindBinAndDashboard:
         assert 'id="locator-filter-row-2"' in html
         assert "lg:max-w-md" in html
         assert "pl-10 pr-4" in html
-        # Mobile Find a Bin polish: single-row scrollable waste-stream pills, unclipped natural card flow, generous top spacing
+        # Mobile Find a Bin polish: single-row scrollable waste-stream pills, Map/List toggle, pin summary sheet, unclipped list
         assert "mobile-h-scroll flex flex-nowrap sm:flex-wrap items-center justify-start gap-2 pb-1 -mx-1 px-1 overflow-x-auto scrollbar-none" in html
         assert "whitespace-nowrap shrink-0" in html
-        assert "h-auto overflow-visible pt-2 pb-8 px-0 space-y-3 lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:pt-3 lg:pb-7 lg:px-2 lg:scroll-pt-3 lg:scroll-pb-7" in html
+        assert 'id="locator-mobile-toggle"' in html
+        assert 'data-mobile-view="map"' in html
+        assert 'data-mobile-view="list"' in html
+        assert 'id="locator-mobile-list-count"' in html
+        assert 'id="locator-mobile-pin-sheet"' in html
+        assert "h-[65vh]" in html
+        assert "min-h-screen lg:min-h-0 h-auto overflow-visible" in html
         assert "max-h-[560px]" not in html
         assert "pt-8 sm:pt-10 pb-10" in html
         assert "lg:h-[calc(100vh-285px)]" in html
