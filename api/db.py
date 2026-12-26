@@ -4,8 +4,12 @@ Integrates with Supabase (PostgreSQL) and provides reliable persistence
 with an in-memory/fallback database for offline, local, or serverless execution.
 """
 
+import hashlib
 import json
 import os
+import threading
+import time
+import weakref
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -200,6 +204,13 @@ class DatabaseManager:
 
         self.client: Optional[Any] = None
         self._init_supabase()
+
+        # Short-TTL in-memory caches (weakref-keyed to client object to avoid GC id() reuse in tests)
+        self._cache_lock = threading.Lock()
+        self._live_status_cache_ttl = 4.0
+        self._live_status_cache: Optional[Tuple[Any, float, LiveStatusResponse]] = None
+        self._staff_auth_cache_ttl = 30.0
+        self._staff_auth_cache: Dict[str, Tuple[Any, float, Any, Dict[str, Any]]] = {}
 
         # In-memory store reserved for explicit test fixtures and legacy write compatibility
         self.stations: Dict[str, Dict[str, Any]] = {}
@@ -457,6 +468,7 @@ class DatabaseManager:
                         f"Failed to persist fill-level telemetry for bin '{bin_id}': {exc}"
                     ) from exc
 
+        self._invalidate_live_status_cache()
         return {
             "status": "success",
             "station_id": raw_station_code,
@@ -778,6 +790,7 @@ class DatabaseManager:
                 raise AuthorizationError(f"Permission denied provisioning station: {exc}") from exc
             raise DatabaseUnavailableError(f"Failed to provision station in Supabase: {exc}") from exc
 
+        self._invalidate_live_status_cache()
         return {
             "status": "provisioned",
             "station": {
@@ -850,6 +863,7 @@ class DatabaseManager:
                 raise ValidationError(f"Invalid emptying request: {exc}") from exc
             raise DatabaseUnavailableError(f"Failed to empty bins: {exc}") from exc
 
+        self._invalidate_live_status_cache()
         row = rpc_res.data[0] if isinstance(rpc_res.data, list) and rpc_res.data else (rpc_res.data or {})
         return {
             "status": "emptied",
@@ -859,10 +873,22 @@ class DatabaseManager:
             "updated_at": row.get("emptied_at") or now,
         }
 
+    def _invalidate_live_status_cache(self) -> None:
+        with self._cache_lock:
+            self._live_status_cache = None
+
+    def evict_session_token(self, access_token: Optional[str]) -> None:
+        if not access_token:
+            return
+        th = hashlib.sha256(access_token.encode("utf-8")).hexdigest()
+        with self._cache_lock:
+            self._staff_auth_cache.pop(th, None)
+
     def get_live_status(self) -> LiveStatusResponse:
         """
         Retrieve live campus status for all active stations.
-        Reads from Supabase in production; uses in-memory store only when use_fixtures=True.
+        Reads from Supabase in production (with a 4s in-memory TTL cache invalidated on writes);
+        uses in-memory store only when use_fixtures=True.
         """
         if self.use_fixtures:
             return self._get_fixture_live_status()
@@ -871,6 +897,16 @@ class DatabaseManager:
             raise DatabaseUnavailableError(
                 "Supabase client is not configured. Check NEXT_PUBLIC_SUPABASE_URL and key settings."
             )
+
+        client_obj = self.client
+        now_mono = time.monotonic()
+        with self._cache_lock:
+            if (
+                self._live_status_cache is not None
+                and self._live_status_cache[0]() is client_obj
+                and now_mono < self._live_status_cache[1]
+            ):
+                return self._live_status_cache[2]
 
         def _build_live_select(
             include_image_url: bool,
@@ -1160,13 +1196,24 @@ class DatabaseManager:
         except Exception:
             total_drop_events = None
 
-        return LiveStatusResponse(
+        result = LiveStatusResponse(
             stations=station_list,
             total_active_stations=len(station_list),
             total_waste_categories=len(distinct_category_keys),
             total_monitored_compartments=total_monitored_compartments,
             total_drop_events=total_drop_events,
         )
+        try:
+            c_ref = weakref.ref(client_obj)
+            with self._cache_lock:
+                self._live_status_cache = (
+                    c_ref,
+                    time.monotonic() + self._live_status_cache_ttl,
+                    result,
+                )
+        except TypeError:
+            pass
+        return result
 
     def _get_fixture_live_status(self) -> LiveStatusResponse:
         station_list: List[StationLiveStatus] = []
@@ -1241,8 +1288,22 @@ class DatabaseManager:
                 "Supabase client is not configured. Check NEXT_PUBLIC_SUPABASE_URL and key settings."
             )
 
+        client_obj = self.client
+        token_hash = hashlib.sha256(access_token.encode("utf-8")).hexdigest()
+        now_mono = time.monotonic()
+        with self._cache_lock:
+            cached = self._staff_auth_cache.get(token_hash)
+        if cached and cached[0]() is client_obj and now_mono < cached[1]:
+            cached_client, cached_profile = cached[2], cached[3]
+            role = str(cached_profile.get("role") or "").upper()
+            if role not in allowed_roles:
+                raise AuthorizationError(
+                    f"Unauthorized staff role. Requires {', '.join(allowed_roles)}."
+                )
+            return cached_client, dict(cached_profile)
+
         try:
-            user_resp = self.client.auth.get_user(jwt=access_token)
+            user_resp = client_obj.auth.get_user(jwt=access_token)
         except Exception as exc:
             raise AuthenticationError(f"Invalid or expired session token: {exc}") from exc
 
@@ -1273,17 +1334,32 @@ class DatabaseManager:
             raise AuthorizationError("Staff account is inactive.")
 
         role = str(profile.get("role") or "").upper()
-        if role not in allowed_roles:
-            raise AuthorizationError(
-                f"Unauthorized staff role. Requires {', '.join(allowed_roles)}."
-            )
-
-        return user_client, {
+        staff_info = {
             "user_id": str(user_id),
             "role": role,
             "full_name": profile.get("full_name"),
             "email": getattr(user, "email", None),
         }
+        try:
+            c_ref = weakref.ref(client_obj)
+            with self._cache_lock:
+                if len(self._staff_auth_cache) >= 256:
+                    self._staff_auth_cache.clear()
+                self._staff_auth_cache[token_hash] = (
+                    c_ref,
+                    time.monotonic() + self._staff_auth_cache_ttl,
+                    user_client,
+                    dict(staff_info),
+                )
+        except TypeError:
+            pass
+
+        if role not in allowed_roles:
+            raise AuthorizationError(
+                f"Unauthorized staff role. Requires {', '.join(allowed_roles)}."
+            )
+
+        return user_client, staff_info
 
     def authenticate_staff_user(
         self, access_token: str, allowed_roles: Tuple[str, ...] = ("ADMIN",)
@@ -2065,6 +2141,7 @@ class DatabaseManager:
                 raise ConflictError(f"Duplicate station, floor, or disposal area constraint violation: {exc}") from exc
             raise DatabaseUnavailableError(f"Failed to create station hierarchy: {exc}") from exc
 
+        self._invalidate_live_status_cache()
         all_stations = self.get_admin_stations(client=client)
         created = next(
             (s for s in all_stations if s["station_uuid"] == created_station_id),
@@ -2280,6 +2357,7 @@ class DatabaseManager:
                 raise ConflictError(f"Duplicate floor or disposal area name: {exc}") from exc
             raise DatabaseUnavailableError(f"Failed to update station '{station_code}': {exc}") from exc
 
+        self._invalidate_live_status_cache()
         all_stations = self.get_admin_stations(client=client)
         updated = next(
             (s for s in all_stations if s["station_uuid"] == station_uuid),
@@ -2465,6 +2543,7 @@ class DatabaseManager:
                 ) from exc
             raise DatabaseUnavailableError(f"Failed to delete station '{clean_code}': {exc}") from exc
 
+        self._invalidate_live_status_cache()
         return {
             "status": "deleted",
             "station_code": clean_code,
@@ -2535,6 +2614,7 @@ class DatabaseManager:
                 "reading_source": row.get("reading_source") or "SIMULATED",
             })
 
+        self._invalidate_live_status_cache()
         return {
             "status": "simulated",
             "processed": len(results),

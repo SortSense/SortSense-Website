@@ -8,6 +8,7 @@ import hmac
 import os
 from fastapi import APIRouter, FastAPI, Header, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from typing import Any, Dict, List, Optional
 
 from api.db import (
@@ -39,6 +40,9 @@ app = FastAPI(
     description="Cloud API for SortSense Smart Campus Waste Management System",
     version="1.0.0",
 )
+
+# Compress HTML/JSON responses (shrinks SSR pages & telemetry payloads ~75-80%)
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 # CORS middleware for Next.js frontend and external clients
 app.add_middleware(

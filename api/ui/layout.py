@@ -373,6 +373,24 @@ HEADER_SCROLL_AND_MENU_JS = """
       }
     });
   }
+
+  // Lightweight hover/touchstart prefetch for primary internal links so clicks feel instant
+  var prefetched = {};
+  function prefetchUrl(href) {
+    if (!href || prefetched[href] || href === window.location.pathname) return;
+    if (href.indexOf('/') !== 0 || href.indexOf('//') === 0 || href.indexOf('/ssr/') === 0) return;
+    prefetched[href] = true;
+    var link = document.createElement('link');
+    link.rel = 'prefetch';
+    link.href = href;
+    document.head.appendChild(link);
+  }
+  document.querySelectorAll('#site-header a[href^="/"]').forEach(function(aEl) {
+    var href = aEl.getAttribute('href');
+    if (!href || href.indexOf('#') !== -1) return;
+    aEl.addEventListener('mouseenter', function() { prefetchUrl(href); }, { passive: true, once: true });
+    aEl.addEventListener('touchstart', function() { prefetchUrl(href); }, { passive: true, once: true });
+  });
 })();
 """
 
@@ -619,6 +637,8 @@ def render_page_shell(
         title(page_title),
         meta(name="description", content=description),
         link(rel="icon", href="/icon.svg", type="image/svg+xml"),
+        link(rel="preconnect", href="https://cdn.tailwindcss.com"),
+        link(rel="preconnect", href="https://unpkg.com"),
         link(rel="preconnect", href="https://fonts.googleapis.com"),
         link(rel="preconnect", href="https://fonts.gstatic.com", crossorigin=True),
         link(

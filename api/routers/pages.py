@@ -15,6 +15,7 @@ Serverless and local uvicorn:
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs
@@ -26,6 +27,8 @@ from api.db import DatabaseUnavailableError, db
 from api.services.locator import normalize_station_for_locator
 from api.services.session import (
     clear_supabase_auth_cookies,
+    evict_cached_session_token,
+    extract_access_token_from_cookies,
     resolve_current_user_from_cookies,
     set_supabase_auth_cookie,
     sign_in_staff_with_password,
@@ -53,6 +56,18 @@ pages_router = APIRouter()
 _NO_STORE_HEADERS = {"Cache-Control": "private, no-store"}
 _PUBLIC_DIR = Path(__file__).resolve().parents[2] / "public"
 _IMAGES_DIR = _PUBLIC_DIR / "images"
+_SSR_EXECUTOR = ThreadPoolExecutor(max_workers=4)
+
+
+def _load_stations_and_user_parallel(
+    cookies: Any,
+) -> Tuple[List[Dict[str, Any]], int, int, Optional[str], Optional[Dict[str, Any]]]:
+    """Fetch live stations and resolve auth cookie concurrently on SSR page loads."""
+    fut_stations = _SSR_EXECUTOR.submit(_load_live_stations_safe)
+    fut_user = _SSR_EXECUTOR.submit(resolve_current_user_from_cookies, cookies, db)
+    stations, active_count, cat_count, err = fut_stations.result()
+    current_user = fut_user.result()
+    return stations, active_count, cat_count, err, current_user
 
 
 def _load_live_stations_safe() -> Tuple[List[Dict[str, Any]], int, int, Optional[str]]:
@@ -110,8 +125,7 @@ def home_or_api_root(
             }
         )
 
-    stations, active_count, cat_count, _ = _load_live_stations_safe()
-    current_user = resolve_current_user_from_cookies(request.cookies, db_manager=db)
+    stations, active_count, cat_count, _, current_user = _load_stations_and_user_parallel(request.cookies)
     html = render_home_page(
         stations=stations,
         total_active_stations=active_count,
@@ -130,8 +144,7 @@ def find_bin_page(
     q: str = Query(default=""),
 ):
     """Campus Bin Locator & Interactive Leaflet Map page in pure Python."""
-    stations, _, _, error_msg = _load_live_stations_safe()
-    current_user = resolve_current_user_from_cookies(request.cookies, db_manager=db)
+    stations, _, _, error_msg, current_user = _load_stations_and_user_parallel(request.cookies)
     html = render_find_bin_page(
         stations=stations,
         initial_category=category,
@@ -177,8 +190,7 @@ def sorting_guide_cards_fragment(
 @pages_router.get("/stations/{station_id}", response_class=HTMLResponse)
 def station_detail_page(request: Request, station_id: str):
     """Live Station Detail page with Leaflet mini-map and HTMX 5s compartment polling."""
-    current_user = resolve_current_user_from_cookies(request.cookies, db_manager=db)
-    stations, _, _, error_msg = _load_live_stations_safe()
+    stations, _, _, error_msg, current_user = _load_stations_and_user_parallel(request.cookies)
     if error_msg:
         return HTMLResponse(
             content=render_station_detail_page(
@@ -252,9 +264,12 @@ def station_compartments_fragment(station_id: str):
 @pages_router.get("/ssr/home/walkthrough", response_class=HTMLResponse)
 def home_walkthrough_fragment(step: str = Query(default="scan")):
     """HTMX partial swapping the 3-step SortSense hardware walkthrough tab & stage."""
-    stations, _, _, _ = _load_live_stations_safe()
-    primary_raw = pick_primary_campus_station(stations)
-    primary_norm = normalize_station_for_locator(primary_raw) if primary_raw else None
+    primary_raw = None
+    primary_norm = None
+    if (step or "").strip().lower() == "locate":
+        stations, _, _, _ = _load_live_stations_safe()
+        primary_raw = pick_primary_campus_station(stations)
+        primary_norm = normalize_station_for_locator(primary_raw) if primary_raw else None
     node = render_home_walkthrough(
         active_step=step,
         primary_raw=primary_raw,
@@ -342,6 +357,14 @@ async def ssr_sign_out(request: Request, next: Optional[str] = Query(default=Non
             raw_next = None
 
     target = _safe_next_path(raw_next, default="/")
+    tok = extract_access_token_from_cookies(
+        request.cookies,
+        supabase_url=getattr(db, "supabase_url", None),
+    )
+    if tok:
+        evict_cached_session_token(tok)
+        if hasattr(db, "evict_session_token"):
+            db.evict_session_token(tok)
     resp = RedirectResponse(url=target, status_code=303, headers=_NO_STORE_HEADERS)
     clear_supabase_auth_cookies(
         resp,
