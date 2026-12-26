@@ -22,6 +22,7 @@ StatusColor = Literal["green", "yellow", "red"]
 StationConnectivityStatus = Literal["ONLINE", "OFFLINE", "UNKNOWN"]
 OperationalStatusValue = Literal["NORMAL", "SENSOR_ERROR"]
 ReadingSource = Literal["HARDWARE", "SIMULATED", "LEGACY"]
+CampusZone = Literal["ON_CAMPUS", "OFF_CAMPUS"]
 
 
 class FillLevels(BaseModel):
@@ -124,6 +125,7 @@ class StationLiveStatus(BaseModel):
     """Live status schema for a single station (summary + hierarchical floors/areas/bins)."""
     station_id: str
     name: str
+    campus_zone: CampusZone = "ON_CAMPUS"
     location_name: Optional[str] = None
     description: Optional[str] = None
     image_url: Optional[str] = None
@@ -192,6 +194,7 @@ class StationCreatePayload(BaseModel):
     """Payload for ADMIN-only hierarchical station creation (floors -> disposal_areas -> bins)."""
     station_code: str = Field(..., min_length=2, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
     station_name: str = Field(..., min_length=1, max_length=120)
+    campus_zone: CampusZone = "ON_CAMPUS"
     location_name: str = Field(..., min_length=1, max_length=120)
     description: Optional[str] = Field(default=None, max_length=500)
     image_url: Optional[str] = Field(default=None, max_length=2048)
@@ -250,6 +253,7 @@ class FloorUpdateItem(BaseModel):
 class StationUpdatePayload(BaseModel):
     """Payload for ADMIN-only station, floor, disposal area, and bin updates."""
     station_name: str = Field(..., min_length=1, max_length=120)
+    campus_zone: Optional[CampusZone] = None
     location_name: str = Field(..., min_length=1, max_length=120)
     description: Optional[str] = Field(default=None, max_length=500)
     image_url: Optional[str] = Field(default=None, max_length=2048)
@@ -300,6 +304,30 @@ class SimulateBinTelemetryItem(BaseModel):
 class SimulateBinTelemetryPayload(BaseModel):
     """Batch payload for POST /api/admin/telemetry/simulate."""
     readings: List[SimulateBinTelemetryItem] = Field(..., min_length=1)
+
+
+class JanitorWorkAreaUpdatePayload(BaseModel):
+    """Payload for PUT /api/admin/janitors/{user_id}/stations."""
+    station_codes: List[str] = Field(
+        default_factory=list,
+        description="Station codes assigned to this janitor; empty list resets to On-Campus Default.",
+    )
+
+    @field_validator("station_codes", mode="before")
+    @classmethod
+    def normalize_codes(cls, value):
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            raise ValueError("station_codes must be a list of station code strings.")
+        cleaned = []
+        seen = set()
+        for item in value:
+            code = str(item).strip()
+            if code and code not in seen:
+                seen.add(code)
+                cleaned.append(code)
+        return cleaned
 
 
 def compute_status_color(max_pct: float) -> StatusColor:

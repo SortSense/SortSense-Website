@@ -779,7 +779,7 @@ class TestSupabaseAnalyticsAndRecentEvents:
         assert events[0]["waste_category"] == "plastic"
         assert events[0]["dropped_in_bin"] == "plastic"
         assert events[0]["confidence"] == 0.94
-        assert events[0]["is_correct_sort"] is None
+        assert events[0]["is_correct_sort"] is True
 
         # Missing FK relationships handled gracefully without inventing names
         assert events[1]["event_id"] == "evt-missing-fk"

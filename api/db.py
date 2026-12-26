@@ -33,6 +33,16 @@ from api.models import (
     WasteDropEventPayload,
     compute_status_color,
 )
+from api.services.assignments import (
+    filter_stations_for_staff,
+    normalize_campus_zone,
+    normalize_station_codes,
+    resolve_janitor_work_area,
+)
+from api.services.reports import (
+    get_taipei_range_utc_bounds,
+    normalize_analytics_range,
+)
 
 # Optional Supabase import
 try:
@@ -160,7 +170,7 @@ def _normalize_category(name: Optional[str]) -> Optional[str]:
         return "plastic"
     if normalized.startswith("paper"):
         return "paper"
-    if normalized.startswith("metal"):
+    if normalized.startswith("metal") or "metal" in normalized:
         return "metal"
     if normalized.startswith("general"):
         return "general"
@@ -195,6 +205,8 @@ class DatabaseManager:
         self.stations: Dict[str, Dict[str, Any]] = {}
         self.drop_events: List[Dict[str, Any]] = []
         self._recent_drop_fingerprints: Dict[str, datetime] = {}
+        self.fixture_janitors: List[Dict[str, Any]] = []
+        self.fixture_janitor_assignments: Dict[str, List[str]] = {}
 
         if self.use_fixtures:
             self._seed_default_stations()
@@ -254,6 +266,26 @@ class DatabaseManager:
 
         # Seed initial drop events for realistic analytics
         self._seed_default_events()
+        self.fixture_janitors = [
+            {
+                "user_id": "janitor-001",
+                "full_name": "Campus Janitor A",
+                "email": "janitor.a@campus.edu",
+                "role": "JANITOR",
+                "is_active": True,
+            },
+            {
+                "user_id": "janitor-002",
+                "full_name": "Campus Janitor B",
+                "email": "janitor.b@campus.edu",
+                "role": "JANITOR",
+                "is_active": True,
+            },
+        ]
+        self.fixture_janitor_assignments = {
+            "janitor-001": ["ST-001", "ST-002"],
+            "janitor-002": [],
+        }
 
     def _seed_default_events(self):
         """Seed realistic daily drop events."""
@@ -808,6 +840,8 @@ class DatabaseManager:
         except Exception as exc:
             msg = str(exc)
             low = msg.lower()
+            if "outside your assigned work area" in low or "off-campus station" in low:
+                raise AuthorizationError(msg) from exc
             if "42501" in msg or "permission denied" in low or "role required" in low:
                 raise AuthorizationError(f"Staff privileges required to empty bins: {exc}") from exc
             if "p0002" in low or "not found" in low:
@@ -838,12 +872,18 @@ class DatabaseManager:
                 "Supabase client is not configured. Check NEXT_PUBLIC_SUPABASE_URL and key settings."
             )
 
-        def _build_live_select(include_image_url: bool, include_reading_source: bool) -> str:
-            station_cols = (
-                "station_id, station_code, station_name, image_url, is_active, location_id, "
-                if include_image_url
-                else "station_id, station_code, station_name, is_active, location_id, "
-            )
+        def _build_live_select(
+            include_image_url: bool,
+            include_reading_source: bool,
+            include_campus_zone: bool = True,
+        ) -> str:
+            base_cols = ["station_id", "station_code", "station_name"]
+            if include_campus_zone:
+                base_cols.append("campus_zone")
+            if include_image_url:
+                base_cols.append("image_url")
+            base_cols.extend(["is_active", "location_id"])
+            station_cols = ", ".join(base_cols) + ", "
             bin_status_cols = (
                 "bin_status(fill_percentage, operational_status, reading_source, updated_at, measured_at)"
                 if include_reading_source
@@ -863,23 +903,28 @@ class DatabaseManager:
         try:
             res = None
             last_inner_exc: Optional[Exception] = None
-            for inc_img, inc_src in (
-                (True, True),
-                (False, True),
-                (True, False),
-                (False, False),
+            for inc_zone, inc_img, inc_src in (
+                (True, True, True),
+                (False, True, True),
+                (False, False, True),
+                (False, True, False),
+                (False, False, False),
             ):
                 try:
                     res = (
                         self.client.table("stations")
-                        .select(_build_live_select(inc_img, inc_src))
+                        .select(_build_live_select(inc_img, inc_src, inc_zone))
                         .execute()
                     )
                     last_inner_exc = None
                     break
                 except Exception as inner_exc:
                     err_str = str(inner_exc)
-                    if "image_url" in err_str or "reading_source" in err_str:
+                    if (
+                        "campus_zone" in err_str
+                        or "image_url" in err_str
+                        or "reading_source" in err_str
+                    ):
                         last_inner_exc = inner_exc
                         continue
                     raise
@@ -926,6 +971,7 @@ class DatabaseManager:
                 "metal": None,
                 "general": None,
             }
+            all_numeric_fills: List[float] = []
             has_any_reading = False
             has_valid_reading = False
             has_sensor_error = False
@@ -990,6 +1036,7 @@ class DatabaseManager:
                         has_any_reading = True
                         has_valid_reading = True
                         numeric_fill = float(fill_val)
+                        all_numeric_fills.append(numeric_fill)
                         if cat_slug in fill_dict:
                             prev = fill_dict[cat_slug]
                             fill_dict[cat_slug] = (
@@ -1062,7 +1109,7 @@ class DatabaseManager:
                 is_online = False
                 connectivity_status = "OFFLINE"
 
-            numeric_fills = [v for v in fill_dict.values() if v is not None]
+            numeric_fills = all_numeric_fills or [v for v in fill_dict.values() if v is not None]
             max_pct = round(max(numeric_fills), 1) if numeric_fills else None
             color = compute_status_color(max_pct) if max_pct is not None else None
 
@@ -1077,6 +1124,7 @@ class DatabaseManager:
                 StationLiveStatus(
                     station_id=station_code,
                     name=station_name,
+                    campus_zone=normalize_campus_zone(row.get("campus_zone")),
                     location_name=loc_name,
                     description=loc_desc,
                     image_url=image_url,
@@ -1136,6 +1184,7 @@ class DatabaseManager:
                 StationLiveStatus(
                     station_id=s["station_id"],
                     name=s["name"],
+                    campus_zone=normalize_campus_zone(s.get("campus_zone")),
                     image_url=s.get("image_url"),
                     latitude=float(s["latitude"]),
                     longitude=float(s["longitude"]),
@@ -1177,12 +1226,12 @@ class DatabaseManager:
         client.postgrest.auth(access_token)
         return client
 
-    def authenticate_staff_user(
+    def authenticate_staff_context(
         self, access_token: str, allowed_roles: Tuple[str, ...] = ("ADMIN",)
-    ) -> Any:
+    ) -> Tuple[Any, Dict[str, Any]]:
         """
         Validate a Supabase JWT via Supabase Auth, verify active staff status and
-        allowed role in profiles under RLS, and return a JWT-scoped Supabase client.
+        allowed role in profiles under RLS, and return (user_client, staff_profile).
         """
         if not access_token or not access_token.strip():
             raise AuthenticationError("Authentication required.")
@@ -1207,7 +1256,7 @@ class DatabaseManager:
         try:
             profile_res = (
                 user_client.table("profiles")
-                .select("user_id, role, is_active")
+                .select("user_id, full_name, role, is_active")
                 .eq("user_id", user_id)
                 .single()
                 .execute()
@@ -1229,6 +1278,23 @@ class DatabaseManager:
                 f"Unauthorized staff role. Requires {', '.join(allowed_roles)}."
             )
 
+        return user_client, {
+            "user_id": str(user_id),
+            "role": role,
+            "full_name": profile.get("full_name"),
+            "email": getattr(user, "email", None),
+        }
+
+    def authenticate_staff_user(
+        self, access_token: str, allowed_roles: Tuple[str, ...] = ("ADMIN",)
+    ) -> Any:
+        """
+        Validate a Supabase JWT via Supabase Auth, verify active staff status and
+        allowed role in profiles under RLS, and return a JWT-scoped Supabase client.
+        """
+        user_client, _ = self.authenticate_staff_context(
+            access_token, allowed_roles=allowed_roles
+        )
         return user_client
 
     def get_analytics(self, client: Optional[Any] = None) -> AnalyticsResponse:
@@ -1275,9 +1341,39 @@ class DatabaseManager:
             if cid and slug:
                 categories_by_id[str(cid)] = slug
 
+        # Resolve physical bin categories so sorting_accuracy_pct can be derived
+        # directly from classified_category_id == actual_bin.category_id.
+        bin_category_by_id: Dict[str, str] = {}
+        try:
+            bins_res = (
+                active_client.table("bins")
+                .select("bin_id, category_id, waste_categories(category_name)")
+                .execute()
+            )
+            for bin_row in bins_res.data or []:
+                bid = bin_row.get("bin_id")
+                if not bid:
+                    continue
+                b_slug: Optional[str] = None
+                bcid = bin_row.get("category_id")
+                if bcid and str(bcid) in categories_by_id:
+                    b_slug = categories_by_id[str(bcid)]
+                else:
+                    wc_obj = bin_row.get("waste_categories")
+                    if isinstance(wc_obj, list):
+                        wc_obj = wc_obj[0] if wc_obj else None
+                    if isinstance(wc_obj, dict):
+                        b_slug = _normalize_category(wc_obj.get("category_name"))
+                if b_slug:
+                    bin_category_by_id[str(bid)] = b_slug
+        except Exception:
+            bin_category_by_id = {}
+
         events = events_res.data or []
         breakdown = {"plastic": 0, "paper": 0, "metal": 0, "general": 0}
         total_items = len(events)
+        evaluated_count = 0
+        correct_count = 0
 
         for event in events:
             cid = event.get("classified_category_id")
@@ -1285,10 +1381,22 @@ class DatabaseManager:
             if slug in breakdown:
                 breakdown[slug] += 1
 
-        # drop_events schema does not contain an explicit sorting-correctness field.
+            actual_bid = event.get("actual_bin_id")
+            dropped_slug = bin_category_by_id.get(str(actual_bid)) if actual_bid else None
+            if slug in breakdown and dropped_slug in breakdown:
+                evaluated_count += 1
+                if slug == dropped_slug:
+                    correct_count += 1
+
+        sorting_accuracy_pct = (
+            round((correct_count / evaluated_count) * 100.0, 1)
+            if evaluated_count > 0
+            else None
+        )
+
         return AnalyticsResponse(
             total_items_today=total_items,
-            sorting_accuracy_pct=None,
+            sorting_accuracy_pct=sorting_accuracy_pct,
             breakdown=CategoryBreakdown(**breakdown),
         )
 
@@ -1408,6 +1516,13 @@ class DatabaseManager:
                 else None
             ) or "unknown"
 
+            valid_cats = ("plastic", "paper", "metal", "general")
+            is_correct: Optional[bool] = (
+                classified_slug == dropped_slug
+                if classified_slug in valid_cats and dropped_slug in valid_cats
+                else None
+            )
+
             normalized.append(
                 {
                     "event_id": str(row.get("event_id") or ""),
@@ -1415,7 +1530,165 @@ class DatabaseManager:
                     "waste_category": classified_slug,
                     "dropped_in_bin": dropped_slug,
                     "confidence": float(row.get("classification_confidence") or 0.0),
-                    "is_correct_sort": None,
+                    "is_correct_sort": is_correct,
+                    "timestamp": row.get("classified_at")
+                    or row.get("verified_at")
+                    or row.get("created_at")
+                    or get_current_iso_time(),
+                }
+            )
+        return normalized
+
+    def get_events_for_analytics(
+        self,
+        *,
+        time_range: str = "today",
+        station_code: Optional[str] = None,
+        limit: int = 2000,
+        client: Optional[Any] = None,
+    ) -> List[Dict[str, Any]]:
+        """
+        Fetch normalized waste drop events within an Asia/Taipei time window
+        (today | 7d | 30d | all) and optional station_code for behavioral analytics.
+        """
+        norm_range = normalize_analytics_range(time_range)
+        start_utc_iso, end_utc_iso = get_taipei_range_utc_bounds(norm_range)
+        target_station = (
+            station_code.strip()
+            if isinstance(station_code, str)
+            and station_code.strip()
+            and station_code.strip().lower() != "all"
+            else None
+        )
+
+        if self.use_fixtures:
+            start_dt = _parse_iso_timestamp(start_utc_iso) if start_utc_iso else None
+            end_dt = _parse_iso_timestamp(end_utc_iso) if end_utc_iso else None
+            matched: List[Dict[str, Any]] = []
+            for ev in reversed(self.drop_events):
+                if target_station and ev.get("station_id") != target_station:
+                    continue
+                if start_dt is not None or end_dt is not None:
+                    ev_dt = _parse_iso_timestamp(ev.get("timestamp"))
+                    if ev_dt is not None:
+                        if start_dt is not None and ev_dt < start_dt:
+                            continue
+                        if end_dt is not None and ev_dt >= end_dt:
+                            continue
+                matched.append(ev)
+                if len(matched) >= limit:
+                    break
+            return matched
+
+        active_client = client
+        if active_client is None:
+            raise AuthenticationError("Authentication required to read analytics events.")
+
+        try:
+            ev_query = (
+                active_client.table("drop_events")
+                .select(
+                    "event_id, actual_bin_id, classified_category_id, trigger_sensor_id, "
+                    "classification_confidence, classified_at, verified_at, created_at"
+                )
+            )
+            if start_utc_iso:
+                ev_query = ev_query.gte("classified_at", start_utc_iso)
+            if end_utc_iso:
+                ev_query = ev_query.lt("classified_at", end_utc_iso)
+            events_res = (
+                ev_query.order("classified_at", desc=True).limit(limit).execute()
+            )
+
+            bins_res = (
+                active_client.table("bins")
+                .select(
+                    "bin_id, station_id, category_id, "
+                    "stations(station_code, station_name), "
+                    "waste_categories(category_name)"
+                )
+                .execute()
+            )
+            cats_res = (
+                active_client.table("waste_categories")
+                .select("category_id, category_name")
+                .execute()
+            )
+        except Exception as exc:
+            msg = str(exc)
+            if "42501" in msg or "permission denied" in msg.lower():
+                raise AuthorizationError(
+                    f"Permission denied querying analytics from Supabase drop_events: {exc}"
+                ) from exc
+            raise DatabaseUnavailableError(
+                f"Failed to query analytics from Supabase drop_events: {exc}"
+            ) from exc
+
+        categories_by_id: Dict[str, str] = {}
+        for cat_row in cats_res.data or []:
+            cid = cat_row.get("category_id")
+            slug = _normalize_category(cat_row.get("category_name"))
+            if cid and slug:
+                categories_by_id[str(cid)] = slug
+
+        bins_by_id: Dict[str, Dict[str, Any]] = {}
+        for bin_row in bins_res.data or []:
+            bid = bin_row.get("bin_id")
+            if bid:
+                bins_by_id[str(bid)] = bin_row
+
+        valid_cats = ("plastic", "paper", "metal", "general")
+        normalized: List[Dict[str, Any]] = []
+        for row in events_res.data or []:
+            actual_bin_id = row.get("actual_bin_id")
+            bin_info = bins_by_id.get(str(actual_bin_id)) if actual_bin_id else None
+
+            st_code = "Unknown"
+            dropped_slug = "unknown"
+            if isinstance(bin_info, dict):
+                st_obj = bin_info.get("stations")
+                if isinstance(st_obj, list):
+                    st_obj = st_obj[0] if st_obj else None
+                if isinstance(st_obj, dict) and st_obj.get("station_code"):
+                    st_code = str(st_obj["station_code"])
+
+                bin_cat_obj = bin_info.get("waste_categories")
+                if isinstance(bin_cat_obj, list):
+                    bin_cat_obj = bin_cat_obj[0] if bin_cat_obj else None
+                if isinstance(bin_cat_obj, dict):
+                    dropped_slug = (
+                        _normalize_category(bin_cat_obj.get("category_name"))
+                        or "unknown"
+                    )
+                elif bin_info.get("category_id"):
+                    dropped_slug = (
+                        categories_by_id.get(str(bin_info["category_id"])) or "unknown"
+                    )
+
+            if target_station and st_code != target_station:
+                continue
+
+            classified_cid = row.get("classified_category_id")
+            classified_slug = (
+                categories_by_id.get(str(classified_cid))
+                if classified_cid
+                else None
+            ) or "unknown"
+
+            is_correct: Optional[bool] = (
+                classified_slug == dropped_slug
+                if classified_slug in valid_cats and dropped_slug in valid_cats
+                else None
+            )
+
+            normalized.append(
+                {
+                    "event_id": str(row.get("event_id") or ""),
+                    "station_id": st_code,
+                    "waste_category": classified_slug,
+                    "dropped_in_bin": dropped_slug,
+                    "confidence": float(row.get("classification_confidence") or 0.0),
+                    "is_correct_sort": is_correct,
                     "timestamp": row.get("classified_at")
                     or row.get("verified_at")
                     or row.get("created_at")
@@ -1523,6 +1796,7 @@ class DatabaseManager:
             "station_uuid": str(row.get("station_id")),
             "station_code": str(row.get("station_code") or row.get("station_id")),
             "station_name": str(row.get("station_name") or ""),
+            "campus_zone": normalize_campus_zone(row.get("campus_zone")),
             "image_url": image_url,
             "is_active": bool(row.get("is_active", True)),
             "location_id": str(row.get("location_id")) if row.get("location_id") else None,
@@ -1548,22 +1822,30 @@ class DatabaseManager:
             "bin_status(fill_percentage, operational_status, updated_at))))"
         )
         try:
-            try:
-                res = (
-                    client.table("stations")
-                    .select("station_id, station_code, station_name, image_url, is_active, location_id, " + select_tail)
-                    .order("station_code")
-                    .execute()
-                )
-            except Exception as inner_exc:
-                if "image_url" not in str(inner_exc):
+            res = None
+            last_inner_exc: Optional[Exception] = None
+            for cols in (
+                "station_id, station_code, station_name, campus_zone, image_url, is_active, location_id, ",
+                "station_id, station_code, station_name, image_url, is_active, location_id, ",
+                "station_id, station_code, station_name, is_active, location_id, ",
+            ):
+                try:
+                    res = (
+                        client.table("stations")
+                        .select(cols + select_tail)
+                        .order("station_code")
+                        .execute()
+                    )
+                    last_inner_exc = None
+                    break
+                except Exception as inner_exc:
+                    err_s = str(inner_exc)
+                    if "campus_zone" in err_s or "image_url" in err_s:
+                        last_inner_exc = inner_exc
+                        continue
                     raise
-                res = (
-                    client.table("stations")
-                    .select("station_id, station_code, station_name, is_active, location_id, " + select_tail)
-                    .order("station_code")
-                    .execute()
-                )
+            if last_inner_exc is not None:
+                raise last_inner_exc
         except Exception as exc:
             msg = str(exc)
             if "42501" in msg or "permission denied" in msg.lower():
@@ -1665,6 +1947,8 @@ class DatabaseManager:
             }
             if payload.image_url is not None:
                 station_insert_data["image_url"] = payload.image_url
+            if "campus_zone" in payload.model_fields_set or payload.campus_zone != "ON_CAMPUS":
+                station_insert_data["campus_zone"] = normalize_campus_zone(payload.campus_zone)
 
             try:
                 st_res = (
@@ -1673,8 +1957,15 @@ class DatabaseManager:
                     .execute()
                 )
             except Exception as st_exc:
-                if "image_url" in str(st_exc) and payload.image_url is None:
+                err_str = str(st_exc)
+                retried = False
+                if "image_url" in err_str and payload.image_url is None:
                     station_insert_data.pop("image_url", None)
+                    retried = True
+                if "campus_zone" in err_str and payload.campus_zone == "ON_CAMPUS":
+                    station_insert_data.pop("campus_zone", None)
+                    retried = True
+                if retried:
                     st_res = (
                         client.table("stations")
                         .insert(station_insert_data)
@@ -1845,14 +2136,23 @@ class DatabaseManager:
             }
             if "image_url" in payload.model_fields_set:
                 station_update_data["image_url"] = payload.image_url
+            if "campus_zone" in payload.model_fields_set and payload.campus_zone is not None:
+                station_update_data["campus_zone"] = normalize_campus_zone(payload.campus_zone)
 
             try:
                 client.table("stations").update(
                     station_update_data
                 ).eq("station_id", station_uuid).execute()
             except Exception as st_upd_exc:
-                if "image_url" in str(st_upd_exc) and payload.image_url is None:
+                err_str = str(st_upd_exc)
+                retried = False
+                if "image_url" in err_str and payload.image_url is None:
                     station_update_data.pop("image_url", None)
+                    retried = True
+                if "campus_zone" in err_str and payload.campus_zone in (None, "ON_CAMPUS"):
+                    station_update_data.pop("campus_zone", None)
+                    retried = True
+                if retried:
                     client.table("stations").update(
                         station_update_data
                     ).eq("station_id", station_uuid).execute()
@@ -2044,6 +2344,258 @@ class DatabaseManager:
             "status": "simulated",
             "processed": len(results),
             "results": results,
+        }
+
+    # ---------------------------------------------------------
+    # Janitor Work-Area & Station Assignment Operations
+    # ---------------------------------------------------------
+
+    def get_janitor_assigned_station_codes(
+        self,
+        user_id: str,
+        client: Optional[Any] = None,
+    ) -> List[str]:
+        """Return station_code list explicitly assigned to a janitor (empty = On-Campus Default)."""
+        if self.use_fixtures:
+            return normalize_station_codes(
+                self.fixture_janitor_assignments.get(str(user_id), [])
+            )
+
+        if client is None:
+            return []
+
+        try:
+            rpc_res = client.rpc("get_my_work_area", {}).execute()
+            rows = rpc_res.data if isinstance(rpc_res.data, list) else ([rpc_res.data] if rpc_res.data else [])
+            if rows and isinstance(rows[0], dict):
+                return normalize_station_codes(rows[0].get("assigned_station_codes") or [])
+        except Exception:
+            pass
+
+        try:
+            res = (
+                client.table("janitor_station_assignments")
+                .select("station_id, stations(station_code)")
+                .eq("user_id", user_id)
+                .execute()
+            )
+            codes: List[str] = []
+            for row in res.data or []:
+                st_obj = row.get("stations")
+                if isinstance(st_obj, list):
+                    st_obj = st_obj[0] if st_obj else None
+                if isinstance(st_obj, dict) and st_obj.get("station_code"):
+                    codes.append(str(st_obj["station_code"]))
+            return normalize_station_codes(codes)
+        except Exception:
+            # Graceful fallback before SQL migration is applied
+            return []
+
+    def get_staff_scoped_live_status(
+        self,
+        *,
+        user_id: str,
+        role: str,
+        client: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """Return live stations filtered to the caller's authorized work area + metadata."""
+        live = self.get_live_status()
+        norm_role = str(role or "JANITOR").upper()
+        assigned_codes = (
+            []
+            if norm_role == "ADMIN"
+            else self.get_janitor_assigned_station_codes(user_id=user_id, client=client)
+        )
+        scoped_stations = filter_stations_for_staff(
+            norm_role, live.stations, assigned_codes
+        )
+        work_area = resolve_janitor_work_area(
+            norm_role, live.stations, assigned_codes
+        )
+        return {
+            "stations": [s.model_dump() for s in scoped_stations],
+            "total_active_stations": len(scoped_stations),
+            "total_waste_categories": live.total_waste_categories,
+            "total_monitored_compartments": sum(
+                sum(
+                    len(area.bins)
+                    for fl in st.floors
+                    for area in fl.disposal_areas
+                )
+                or 4
+                for st in scoped_stations
+            ),
+            "total_drop_events": live.total_drop_events,
+            "work_area": work_area,
+        }
+
+    def list_janitors_with_areas(
+        self, client: Optional[Any] = None
+    ) -> Dict[str, Any]:
+        """List all JANITOR profiles with assigned station codes and available stations (ADMIN only)."""
+        live = self.get_live_status()
+        available_stations = [
+            {
+                "station_code": st.station_id,
+                "station_name": st.name,
+                "location_name": st.location_name or "",
+                "campus_zone": st.campus_zone,
+                "is_online": st.is_online,
+            }
+            for st in live.stations
+        ]
+
+        if self.use_fixtures:
+            janitors = []
+            for j in self.fixture_janitors:
+                assigned = normalize_station_codes(
+                    self.fixture_janitor_assignments.get(j["user_id"], [])
+                )
+                area = resolve_janitor_work_area("JANITOR", live.stations, assigned)
+                janitors.append(
+                    {
+                        **j,
+                        "assigned_station_codes": assigned,
+                        "assignment_mode": area["assignment_mode"],
+                        "effective_station_count": area["allowed_station_count"],
+                        "effective_station_codes": area["allowed_station_codes"],
+                    }
+                )
+            return {
+                "janitors": janitors,
+                "stations": available_stations,
+                "migration_required": False,
+            }
+
+        if client is None:
+            raise AuthenticationError("ADMIN authentication required.")
+
+        try:
+            rpc_res = client.rpc("admin_list_janitors", {}).execute()
+            rows = rpc_res.data or []
+        except Exception as exc:
+            msg = str(exc)
+            low = msg.lower()
+            if "42501" in msg or "permission denied" in low or "admin role required" in low:
+                raise AuthorizationError(f"Admin privileges required: {exc}") from exc
+            if (
+                "pgrst202" in low
+                or "admin_list_janitors" in low
+                or "could not find the function" in low
+                or "does not exist" in low
+            ):
+                return {
+                    "janitors": [],
+                    "stations": available_stations,
+                    "migration_required": True,
+                    "migration_hint": (
+                        "Run supabase/migrations/20261225_campus_zones_and_janitor_areas.sql "
+                        "in Supabase SQL Editor to enable janitor work-area assignments."
+                    ),
+                }
+            raise DatabaseUnavailableError(
+                f"Failed to list janitor work areas: {exc}"
+            ) from exc
+
+        janitors_out: List[Dict[str, Any]] = []
+        for r in rows:
+            assigned = normalize_station_codes(r.get("assigned_station_codes") or [])
+            area = resolve_janitor_work_area("JANITOR", live.stations, assigned)
+            janitors_out.append(
+                {
+                    "user_id": str(r.get("user_id") or ""),
+                    "full_name": str(r.get("full_name") or "Campus Janitor"),
+                    "email": str(r.get("email") or ""),
+                    "role": str(r.get("role") or "JANITOR").upper(),
+                    "is_active": bool(r.get("is_active", True)),
+                    "assigned_station_codes": assigned,
+                    "assignment_mode": area["assignment_mode"],
+                    "effective_station_count": area["allowed_station_count"],
+                    "effective_station_codes": area["allowed_station_codes"],
+                }
+            )
+
+        return {
+            "janitors": janitors_out,
+            "stations": available_stations,
+            "migration_required": False,
+        }
+
+    def update_janitor_station_assignments(
+        self,
+        janitor_user_id: str,
+        station_codes: List[str],
+        client: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """Atomically replace a janitor's assigned station codes (ADMIN only)."""
+        cleaned_codes = normalize_station_codes(station_codes)
+
+        if self.use_fixtures:
+            target = next(
+                (j for j in self.fixture_janitors if j["user_id"] == janitor_user_id),
+                None,
+            )
+            if not target:
+                raise RecordNotFoundError(f"Janitor '{janitor_user_id}' not found.")
+            unknown = [c for c in cleaned_codes if c not in self.stations]
+            if unknown:
+                raise ValidationError(f"Unknown station code(s): {', '.join(unknown)}")
+            self.fixture_janitor_assignments[janitor_user_id] = cleaned_codes
+            live = self.get_live_status()
+            area = resolve_janitor_work_area("JANITOR", live.stations, cleaned_codes)
+            return {
+                "status": "updated",
+                "user_id": janitor_user_id,
+                "assigned_station_codes": cleaned_codes,
+                "assignment_mode": area["assignment_mode"],
+                "effective_station_count": area["allowed_station_count"],
+                "effective_station_codes": area["allowed_station_codes"],
+            }
+
+        if client is None:
+            raise AuthenticationError("ADMIN authentication required.")
+
+        try:
+            rpc_res = client.rpc(
+                "admin_set_janitor_stations",
+                {
+                    "p_janitor_user_id": janitor_user_id,
+                    "p_station_codes": cleaned_codes,
+                },
+            ).execute()
+        except Exception as exc:
+            msg = str(exc)
+            low = msg.lower()
+            if "42501" in msg or "permission denied" in low or "admin role required" in low:
+                raise AuthorizationError(f"Admin privileges required: {exc}") from exc
+            if "p0002" in low or "not found" in low:
+                raise RecordNotFoundError(f"Janitor account not found: {exc}") from exc
+            if "22023" in msg or "unknown station" in low or "only to janitor" in low:
+                raise ValidationError(str(exc)) from exc
+            if "pgrst202" in low or "admin_set_janitor_stations" in low:
+                raise DatabaseUnavailableError(
+                    "Apply supabase/migrations/20261225_campus_zones_and_janitor_areas.sql "
+                    "in Supabase SQL Editor before saving janitor work areas."
+                ) from exc
+            raise DatabaseUnavailableError(
+                f"Failed to update janitor work area: {exc}"
+            ) from exc
+
+        row = (
+            rpc_res.data[0]
+            if isinstance(rpc_res.data, list) and rpc_res.data
+            else (rpc_res.data or {})
+        )
+        final_codes = normalize_station_codes(row.get("assigned_station_codes") or [])
+        live = self.get_live_status()
+        area = resolve_janitor_work_area("JANITOR", live.stations, final_codes)
+        return {
+            "status": "updated",
+            "user_id": str(row.get("user_id") or janitor_user_id),
+            "assigned_station_codes": final_codes,
+            "assignment_mode": area["assignment_mode"],
+            "effective_station_count": area["allowed_station_count"],
+            "effective_station_codes": area["allowed_station_codes"],
         }
 
 
