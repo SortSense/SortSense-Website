@@ -337,7 +337,7 @@ class TestPurePythonLoginFindBinAndDashboard:
         assert "getStationCompartments(" in dash_admin.text
         assert "Reset all 4 compartments at once:" not in dash_admin.text
         assert "min-w-0 h-full flex flex-col bg-white rounded-2xl border border-[#E5EAE4] p-4 sm:p-5 gap-4" in dash_admin.text
-        assert "mt-auto pt-3.5 border-t border-[#EFF3EE]" in dash_admin.text
+        assert "pt-3.5 border-t border-[#EFF3EE] space-y-2" in dash_admin.text
         assert "max-h-[400px] overflow-y-auto overflow-x-auto" in dash_admin.text
         assert 'id="hw-search"' in dash_admin.text
         assert "data-hw-filter" in dash_admin.text
