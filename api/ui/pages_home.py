@@ -8,6 +8,7 @@ interactive 3-step hardware walkthrough and 4-stream category showcase.
 
 from __future__ import annotations
 
+import json
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote
 
@@ -24,6 +25,7 @@ from api.ui.html import (
     Node,
     a,
     br,
+    button,
     div,
     h1,
     h2,
@@ -33,6 +35,7 @@ from api.ui.html import (
     img,
     main_el,
     p,
+    raw,
     section,
     small,
     span,
@@ -611,6 +614,159 @@ def render_home_category_showcase(selected_slug: str = "plastic") -> Node:
     )
 
 
+def _station_image_url(st: Optional[Dict[str, Any]]) -> Optional[str]:
+    if not st:
+        return None
+    val = st.get("image_url") or st.get("photo_url")
+    if isinstance(val, str) and val.strip():
+        return val.strip()
+    return None
+
+
+def _build_station_summary(raw_st: Optional[Dict[str, Any]], norm_st: Optional[Dict[str, Any]]) -> str:
+    if not raw_st or not norm_st:
+        return "Campus recycling station"
+    prefix = f"{norm_st['landmark']} · " if norm_st.get("landmark") else ""
+    total_bins = int(norm_st.get("total_bins") or 0)
+    avail_bins = int(norm_st.get("available_bins") or 0)
+    if avail_bins > 0:
+        return f"{prefix}{avail_bins} of {total_bins} bins available"
+    if total_bins > 0:
+        return f"{prefix}{total_bins} monitored {'compartment' if total_bins == 1 else 'compartments'}"
+    return f"{prefix}Campus station" if prefix else "Campus recycling station"
+
+
+def build_hero_carousel_slides(stations: List[Dict[str, Any]]) -> List[Dict[str, str]]:
+    """Build ordered hero spotlight slides from all active stations with valid photos."""
+    def rank(st: Dict[str, Any]):
+        sid = str(st.get("station_id") or "")
+        name = str(st.get("name") or "")
+        cal = has_valid_coordinates(st.get("latitude"), st.get("longitude"))
+        return (
+            1 if is_test_station(sid, name) else 0,
+            0 if cal else 1,
+            0 if st.get("is_online") else 1,
+            name.lower(),
+        )
+
+    photo_stations = [st for st in stations if _station_image_url(st)]
+    slides: List[Dict[str, str]] = []
+    for st in sorted(photo_stations, key=rank):
+        norm = normalize_station_for_locator(st)
+        sid = str(st.get("station_id") or "")
+        name = str(st.get("name") or sid or "Campus Station")
+        slides.append(
+            {
+                "station_id": sid,
+                "name": name,
+                "image_url": _station_image_url(st) or LOCAL_CAMPUS_PLACEHOLDER,
+                "summary": _build_station_summary(st, norm),
+                "href": f"/stations/{quote(sid, safe='')}" if sid else "/find-bin",
+            }
+        )
+
+    if not slides:
+        primary_raw = pick_primary_campus_station(stations)
+        primary_norm = normalize_station_for_locator(primary_raw) if primary_raw else None
+        sid = str(primary_raw["station_id"]) if primary_raw else ""
+        slides.append(
+            {
+                "station_id": sid,
+                "name": str(primary_raw["name"]) if primary_raw else "Campus Station",
+                "image_url": LOCAL_CAMPUS_PLACEHOLDER,
+                "summary": _build_station_summary(primary_raw, primary_norm),
+                "href": f"/stations/{quote(sid, safe='')}" if sid else "/find-bin",
+            }
+        )
+    return slides
+
+
+_HERO_CAROUSEL_JS = """
+(function() {
+  var dataEl = document.getElementById('hero-carousel-data');
+  var cardEl = document.getElementById('hero-station-carousel');
+  if (!dataEl || !cardEl) return;
+  var slides = [];
+  try { slides = JSON.parse(dataEl.textContent || '[]'); } catch (e) { slides = []; }
+  if (!Array.isArray(slides) || slides.length <= 1) return;
+
+  var imgs = cardEl.querySelectorAll('[data-hero-slide-img]');
+  var dots = cardEl.querySelectorAll('[data-hero-dot]');
+  var nameEl = document.getElementById('hero-carousel-name');
+  var summaryEl = document.getElementById('hero-carousel-summary');
+  var linkEl = document.getElementById('hero-carousel-link');
+  var overlayTextEl = document.getElementById('hero-carousel-meta');
+
+  var current = 0;
+  var paused = false;
+  var timer = null;
+
+  function applySlide(nextIdx) {
+    current = (nextIdx + slides.length) % slides.length;
+    var slide = slides[current];
+    imgs.forEach(function(imgEl, i) {
+      var active = i === current;
+      imgEl.classList.toggle('opacity-100', active);
+      imgEl.classList.toggle('opacity-0', !active);
+      imgEl.classList.toggle('scale-100', active);
+      imgEl.classList.toggle('scale-[1.03]', !active);
+      imgEl.setAttribute('aria-hidden', active ? 'false' : 'true');
+    });
+    dots.forEach(function(dotEl, i) {
+      var active = i === current;
+      dotEl.setAttribute('aria-current', active ? 'true' : 'false');
+      dotEl.className = active
+        ? 'h-2 w-5 rounded-full bg-[#D8ED8F] transition-all duration-300 shadow-sm'
+        : 'h-2 w-2 rounded-full bg-white/65 hover:bg-white transition-all duration-300';
+    });
+    if (overlayTextEl) {
+      overlayTextEl.classList.add('opacity-60');
+      setTimeout(function() {
+        if (nameEl) nameEl.textContent = slide.name;
+        if (summaryEl) summaryEl.textContent = slide.summary;
+        if (linkEl) {
+          linkEl.setAttribute('href', slide.href);
+          linkEl.setAttribute('aria-label', 'Inspect live station details for ' + slide.name);
+        }
+        overlayTextEl.classList.remove('opacity-60');
+      }, 140);
+    } else {
+      if (nameEl) nameEl.textContent = slide.name;
+      if (summaryEl) summaryEl.textContent = slide.summary;
+      if (linkEl) {
+        linkEl.setAttribute('href', slide.href);
+        linkEl.setAttribute('aria-label', 'Inspect live station details for ' + slide.name);
+      }
+    }
+  }
+
+  function startTimer() {
+    clearInterval(timer);
+    timer = setInterval(function() {
+      if (!paused && !document.hidden) applySlide(current + 1);
+    }, 4500);
+  }
+
+  dots.forEach(function(dotEl) {
+    dotEl.addEventListener('click', function() {
+      var idx = parseInt(dotEl.getAttribute('data-hero-dot') || '0', 10);
+      if (isFinite(idx)) {
+        applySlide(idx);
+        startTimer();
+      }
+    });
+  });
+
+  cardEl.addEventListener('mouseenter', function() { paused = true; });
+  cardEl.addEventListener('mouseleave', function() { paused = false; });
+  cardEl.addEventListener('focusin', function() { paused = true; });
+  cardEl.addEventListener('focusout', function() { paused = false; });
+
+  startTimer();
+})();
+"""
+
+
 def render_home_page(
     *,
     stations: List[Dict[str, Any]],
@@ -624,25 +780,50 @@ def render_home_page(
     primary_raw = pick_primary_campus_station(stations)
     primary_norm = normalize_station_for_locator(primary_raw) if primary_raw else None
 
-    hero_img = (
-        primary_raw["image_url"]
-        if (primary_raw and primary_raw.get("image_url"))
-        else LOCAL_CAMPUS_PLACEHOLDER
+    hero_slides = build_hero_carousel_slides(stations)
+    first_slide = hero_slides[0]
+    hero_name = first_slide["name"]
+    hero_href = first_slide["href"]
+    hero_summary = first_slide["summary"]
+    slides_json = json.dumps(hero_slides, ensure_ascii=False).replace("</", "<\\/")
+
+    hero_img_layers = [
+        img(
+            src=slide["image_url"],
+            alt=f"{slide['name']} campus recycling station",
+            onerror=f"this.onerror=null;this.src='{LOCAL_CAMPUS_PLACEHOLDER}';",
+            data_hero_slide_img=str(idx),
+            aria_hidden="false" if idx == 0 else "true",
+            class_=(
+                "absolute inset-0 w-full h-full object-cover transition-all duration-700 ease-in-out "
+                + ("opacity-100 scale-100" if idx == 0 else "opacity-0 scale-[1.03]")
+            ),
+        )
+        for idx, slide in enumerate(hero_slides)
+    ]
+
+    carousel_dots = (
+        div(
+            *[
+                button(
+                    type="button",
+                    data_hero_dot=str(idx),
+                    aria_label=f"Preview {slide['name']}",
+                    aria_current="true" if idx == 0 else "false",
+                    class_=(
+                        "h-2 w-5 rounded-full bg-[#D8ED8F] transition-all duration-300 shadow-sm"
+                        if idx == 0
+                        else "h-2 w-2 rounded-full bg-white/65 hover:bg-white transition-all duration-300"
+                    ),
+                )
+                for idx, slide in enumerate(hero_slides)
+            ],
+            id="hero-carousel-dots",
+            class_="absolute top-3.5 right-3.5 z-10 inline-flex items-center gap-1.5 rounded-full bg-[#0A291C]/55 backdrop-blur-md px-2.5 py-1.5 border border-white/15",
+        )
+        if len(hero_slides) > 1
+        else None
     )
-    hero_name = primary_raw["name"] if primary_raw else "Campus Station"
-    hero_href = (
-        f"/stations/{quote(str(primary_raw['station_id']), safe='')}"
-        if primary_raw
-        else "/find-bin"
-    )
-    if primary_norm:
-        prefix = f"{primary_norm['landmark']} · " if primary_norm.get("landmark") else ""
-        if primary_norm["available_bins"] > 0:
-            hero_summary = f"{prefix}{primary_norm['available_bins']} of {primary_norm['total_bins']} bins available"
-        else:
-            hero_summary = f"{prefix}{primary_norm['total_bins']} monitored compartments"
-    else:
-        hero_summary = "Live campus telemetry active"
 
     hero_section = section(
         div(
@@ -689,21 +870,11 @@ def render_home_page(
             ),
             div(
                 div(
-                    img(
-                        src=hero_img,
-                        alt=f"{hero_name} campus recycling station",
-                        onerror=f"this.onerror=null;this.src='{LOCAL_CAMPUS_PLACEHOLDER}';",
-                        class_="w-full h-full object-cover",
-                    ),
+                    *hero_img_layers,
                     div(
                         class_="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0A3022]/55 via-transparent to-transparent"
                     ),
-                    div(
-                        span(class_="h-1.5 w-1.5 rounded-full bg-[#14532D] animate-pulse"),
-                        icons.signal_icon(12),
-                        span("Live Campus Telemetry"),
-                        class_="absolute top-3 right-3 sm:top-3.5 sm:right-3.5 inline-flex items-center gap-1.5 rounded-full bg-[#D8ED8F] px-3 py-1 text-[11px] font-bold text-[#0F3F22] shadow-sm",
-                    ),
+                    carousel_dots,
                     div(
                         span(
                             icons.map_pin(16),
@@ -711,27 +882,33 @@ def render_home_page(
                         ),
                         div(
                             small(
-                                "NEAREST STATION",
+                                "CAMPUS STATION",
                                 class_="block text-[10px] font-bold uppercase tracking-wider text-[#65736A]",
                             ),
                             strong(
                                 hero_name,
+                                id="hero-carousel-name",
                                 class_="block font-jakarta text-sm font-semibold text-[#14231B] truncate leading-snug",
                             ),
                             span(
                                 hero_summary,
+                                id="hero-carousel-summary",
                                 class_="block text-[11px] font-medium text-[#14532D] truncate",
                             ),
-                            class_="min-w-0 flex-1",
+                            id="hero-carousel-meta",
+                            class_="min-w-0 flex-1 transition-opacity duration-200",
                         ),
                         a(
                             icons.arrow_right(14),
+                            id="hero-carousel-link",
                             href=hero_href,
                             aria_label=f"Inspect live station details for {hero_name}",
                             class_="h-9 w-9 rounded-lg bg-[#EEF5F0] hover:bg-[#14532D] text-[#14532D] hover:text-white border border-[#DCE6DF] flex items-center justify-center shrink-0 transition-colors",
                         ),
-                        class_="absolute bottom-3 left-3 right-3 sm:bottom-3.5 sm:left-3.5 sm:right-auto sm:min-w-[290px] sm:max-w-[360px] rounded-xl bg-white/95 backdrop-blur-md border border-black/10 p-3 shadow-lg flex items-center gap-3",
+                        class_="absolute bottom-3 left-3 right-3 sm:bottom-3.5 sm:left-3.5 sm:right-auto sm:min-w-[290px] sm:max-w-[360px] rounded-xl bg-white/95 backdrop-blur-md border border-black/10 p-3 shadow-lg flex items-center gap-3 z-10",
                     ),
+                    raw(f'<script id="hero-carousel-data" type="application/json">{slides_json}</script>'),
+                    id="hero-station-carousel",
                     class_="relative h-[300px] sm:h-[380px] lg:h-[430px] w-full rounded-2xl overflow-hidden bg-[#DCE6DC] border border-black/5 shadow-[0_18px_42px_rgba(15,52,38,0.11)]",
                 ),
                 class_="w-full min-w-0",
@@ -961,5 +1138,6 @@ def render_home_page(
         active_path="/",
         content=content,
         current_user=current_user,
+        extra_scripts=_HERO_CAROUSEL_JS if len(hero_slides) > 1 else None,
     )
 

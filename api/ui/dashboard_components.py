@@ -275,11 +275,6 @@ def build_console_header_section(
                         class_=f"inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider border {role_badge_cls}",
                     ),
                     span(
-                        span(class_="h-2 w-2 rounded-full bg-[#16A34A] animate-pulse"),
-                        "Live Campus Telemetry",
-                        class_="inline-flex items-center gap-1.5 rounded-full bg-[#F3F8F4] border border-[#D8E8DD] px-2.5 py-0.5 text-[11px] font-semibold text-[#14532D]",
-                    ),
-                    span(
                         id="dash-work-area-pill",
                         class_="hidden inline-flex items-center rounded-full bg-[#FFF6E4] border border-[#FDE8BF] px-2.5 py-0.5 text-[11px] font-semibold text-[#9A6310]",
                     ),

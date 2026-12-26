@@ -170,7 +170,7 @@ def _normalize_category(name: Optional[str]) -> Optional[str]:
         return "plastic"
     if normalized.startswith("paper"):
         return "paper"
-    if normalized.startswith("metal"):
+    if normalized.startswith("metal") or "metal" in normalized:
         return "metal"
     if normalized.startswith("general"):
         return "general"
@@ -971,6 +971,7 @@ class DatabaseManager:
                 "metal": None,
                 "general": None,
             }
+            all_numeric_fills: List[float] = []
             has_any_reading = False
             has_valid_reading = False
             has_sensor_error = False
@@ -1035,6 +1036,7 @@ class DatabaseManager:
                         has_any_reading = True
                         has_valid_reading = True
                         numeric_fill = float(fill_val)
+                        all_numeric_fills.append(numeric_fill)
                         if cat_slug in fill_dict:
                             prev = fill_dict[cat_slug]
                             fill_dict[cat_slug] = (
@@ -1107,7 +1109,7 @@ class DatabaseManager:
                 is_online = False
                 connectivity_status = "OFFLINE"
 
-            numeric_fills = [v for v in fill_dict.values() if v is not None]
+            numeric_fills = all_numeric_fills or [v for v in fill_dict.values() if v is not None]
             max_pct = round(max(numeric_fills), 1) if numeric_fills else None
             color = compute_status_color(max_pct) if max_pct is not None else None
 

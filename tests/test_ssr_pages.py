@@ -284,7 +284,7 @@ class TestPurePythonLoginFindBinAndDashboard:
         dash_admin = admin_client.get("/dashboard")
         assert dash_admin.status_code == 200
         assert "Operations Console" in dash_admin.text
-        assert "Live Campus Telemetry" in dash_admin.text
+        assert "Live Campus Telemetry" not in dash_admin.text
         assert "All Stations (0)" in dash_admin.text
         assert "Station Management" in dash_admin.text
         assert "Station &amp; Hierarchy Registry" in dash_admin.text
@@ -320,10 +320,14 @@ class TestPurePythonLoginFindBinAndDashboard:
         assert "h-9 w-12 rounded-lg" in dash_admin.text
         assert "truncate max-w-[250px]" in dash_admin.text
         assert "text-[11px] font-semibold text-[#176B45] whitespace-nowrap shrink-0" in dash_admin.text
-        # Equal-height Fleet & Inspector, bounded Hardware table, Staff Areas & Disposal History scroll
+        # Equal-height Fleet & Inspector, 2-col fleet grid, dynamic DB bins, equal-height Analytics
         assert "lg:grid-cols-[1.35fr_1fr] gap-5 items-stretch" in dash_admin.text
         assert "lg:h-[620px]" in dash_admin.text
-        assert "grid-cols-1 md:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2" in dash_admin.text
+        assert "grid-cols-1 sm:grid-cols-2 gap-3 pb-2" in dash_admin.text
+        assert "getStationCompartments(" in dash_admin.text
+        assert "Reset all 4 compartments at once:" not in dash_admin.text
+        assert "min-w-0 h-full flex flex-col bg-white rounded-2xl border border-[#E5EAE4] p-5 gap-4" in dash_admin.text
+        assert "mt-auto pt-3.5 border-t border-[#EFF3EE]" in dash_admin.text
         assert "max-h-[400px] overflow-y-auto overflow-x-auto" in dash_admin.text
         assert 'id="hw-search"' in dash_admin.text
         assert "data-hw-filter" in dash_admin.text
@@ -585,13 +589,39 @@ class TestWalkthroughGoogleMapsAndSql42804:
         assert 'id="primary-nav"' in html
         assert "overflow-x-clip" in html
         assert 'content="width=device-width, initial-scale=1.0"' in html
-        # Global custom minimal scrollbar + .scrollbar-none + .ss-select + left/right navbar alignment
+        # Global custom minimal scrollbar + .scrollbar-none + .ss-select + tightened pill navbar + no telemetry badge
         assert "scrollbar-width: thin;" in html
         assert "*::-webkit-scrollbar-button" in html
         assert ".scrollbar-none" in html
         assert ".ss-select" in html
         assert "site-header-inner flex items-center justify-between w-full px-4 sm:px-6 lg:px-10" in html
         assert "left: 50%; transform: translateX(-50%)" not in html
+        assert ".site-header.is-scrolled .site-header-inner" in html
+        assert "padding-right: 0.5rem;" in html
+        assert "Live Campus Telemetry" not in html
+        assert 'id="hero-station-carousel"' in html
+
+    def test_hero_carousel_rotates_only_stations_with_photos(self):
+        from api.ui.pages_home import build_hero_carousel_slides, render_home_page
+
+        sample_stations = [
+            {"station_id": "ST-NO-IMG", "name": "No Photo Dorm", "latitude": 24.79, "longitude": 120.99, "is_online": True, "image_url": None},
+            {"station_id": "ST-A", "name": "Alpha Hall", "latitude": 24.795, "longitude": 120.994, "is_online": True, "image_url": "https://cdn.example/a.jpg"},
+            {"station_id": "ST-B", "name": "Beta Library", "latitude": 24.796, "longitude": 120.995, "is_online": True, "image_url": "https://cdn.example/b.jpg"},
+        ]
+        slides = build_hero_carousel_slides(sample_stations)
+        assert [s["station_id"] for s in slides] == ["ST-A", "ST-B"]
+
+        html_multi = render_home_page(stations=sample_stations, total_active_stations=3, total_waste_categories=6)
+        assert 'id="hero-carousel-dots"' in html_multi
+        assert 'data-hero-slide-img="0"' in html_multi
+        assert 'data-hero-slide-img="1"' in html_multi
+        assert "Live Campus Telemetry" not in html_multi
+
+        # Single-photo station renders cleanly without dots or rotation timer
+        html_single = render_home_page(stations=sample_stations[:2], total_active_stations=2, total_waste_categories=6)
+        assert 'id="hero-carousel-dots"' not in html_single
+        assert "https://cdn.example/a.jpg" in html_single
 
     def test_google_maps_directions_url_validation_fallback_and_place_id(self):
         from api.services.locator import build_google_maps_directions_url

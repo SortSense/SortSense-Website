@@ -144,16 +144,34 @@ img, svg { max-width: 100%; }
   transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .site-header.is-scrolled {
-  margin-top: 8px; height: 60px; max-width: calc(100% - 32px);
+  margin-top: 8px; margin-inline: auto; height: 56px; max-width: min(1160px, calc(100% - 24px));
   border-radius: 9999px; background: rgba(255, 255, 255, 0.94);
   border: 1px solid rgba(225, 232, 225, 0.95);
   box-shadow: 0 12px 34px rgba(15, 76, 53, 0.09), 0 2px 6px rgba(0, 0, 0, 0.04);
+}
+.site-header.is-scrolled .site-header-inner {
+  padding-left: 1rem;
+  padding-right: 0.5rem;
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
 }
 .site-header.header-docked.is-scrolled {
   margin-top: 0; height: 76px; max-width: 100%;
   border-radius: 0; background: rgba(247, 248, 244, 0.98);
   border: 0; border-bottom: 1px solid rgba(225, 232, 225, 0.95);
   box-shadow: 0 4px 16px rgba(15, 76, 53, 0.04);
+}
+.site-header.header-docked.is-scrolled .site-header-inner {
+  padding-left: 1rem;
+  padding-right: 1rem;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+@media (min-width: 640px) {
+  .site-header.header-docked.is-scrolled .site-header-inner { padding-inline: 1.5rem; }
+}
+@media (min-width: 1024px) {
+  .site-header.header-docked.is-scrolled .site-header-inner { padding-inline: 2.5rem; }
 }
 .logo { display: inline-flex; align-items: center; gap: 8px; color: var(--forest); text-decoration: none; }
 .logo-symbol { width: 30px; height: 30px; flex: 0 0 auto; }

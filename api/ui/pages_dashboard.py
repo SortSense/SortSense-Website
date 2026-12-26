@@ -3,7 +3,7 @@ Pure-Python SSR Renderer for /dashboard (SortSense Operations Console).
 
 Restores and unifies the complete Admin & Janitor Operations Console in pure
 Python, wired directly to our FastAPI + Supabase backend:
-  - Operations Console Header & Controls (Role badge, Live Campus Telemetry,
+  - Operations Console Header & Controls (Role badge,
     5s auto-sync timestamp, All Stations filter dropdown, manual Refresh)
   - Full Tab Navigation: Overview, Priority Queue, Station Management,
     Staff Areas, Analytics, and Disposal History (ADMIN); Overview &
@@ -161,6 +161,115 @@ _DASHBOARD_JS = r"""
     if (slug === 'general') return 'General Waste';
     if (!slug) return 'Unknown';
     return slug.charAt(0).toUpperCase() + slug.slice(1);
+  }
+
+  function resolveCategoryStyle(slug, name) {
+    var low = String(name || slug || '').trim().toLowerCase();
+    var s = String(slug || '').trim().toLowerCase();
+    if (s === 'plastic' || low.indexOf('plastic') !== -1) {
+      return { color: '#38A6A0', bgSoft: '#E9F6F5', textColor: '#2B8580', shortLabel: 'Plastic', emptyTarget: 'plastic' };
+    }
+    if (s === 'paper' || low.indexOf('paper') !== -1) {
+      return { color: '#D49A3A', bgSoft: '#FCF5E9', textColor: '#B57D24', shortLabel: 'Paper', emptyTarget: 'paper' };
+    }
+    if (s === 'metal' || low.indexOf('metal') !== -1 || low.indexOf('can') !== -1) {
+      return { color: '#71849A', bgSoft: '#F0F3F7', textColor: '#56697F', shortLabel: low.indexOf('can') !== -1 ? 'Cans/Metal' : 'Metal', emptyTarget: 'metal' };
+    }
+    if (s === 'general' || low.indexOf('general') !== -1) {
+      return { color: '#776F68', bgSoft: '#F4F2F0', textColor: '#5C554F', shortLabel: 'General', emptyTarget: 'general' };
+    }
+    if (low.indexOf('kitchen') !== -1 || low.indexOf('food') !== -1 || low.indexOf('organic') !== -1) {
+      return { color: '#65A30D', bgSoft: '#F3F9E8', textColor: '#4D7C0F', shortLabel: 'Kitchen', emptyTarget: null };
+    }
+    if (low.indexOf('glass') !== -1) {
+      return { color: '#0284C7', bgSoft: '#EBF6FC', textColor: '#0369A1', shortLabel: 'Glass', emptyTarget: null };
+    }
+    var fallbackLabel = String(name || slug || 'Other').trim();
+    return { color: '#176B45', bgSoft: '#EDF6F0', textColor: '#14532D', shortLabel: fallbackLabel, emptyTarget: null };
+  }
+
+  function getStationCompartments(st) {
+    var items = [];
+    var byKey = {};
+    var totalBins = 0;
+
+    if (st && Array.isArray(st.floors) && st.floors.length > 0) {
+      st.floors.forEach(function(fl) {
+        (fl.disposal_areas || []).forEach(function(ar) {
+          (ar.bins || []).forEach(function(b) {
+            if (!b || b.is_active === false) return;
+            totalBins += 1;
+            var rawName = String(b.category_name || '').trim() || fmtCat(b.category_slug);
+            var slug = b.category_slug || null;
+            var key = String(b.category_id || rawName.toLowerCase());
+            var style = resolveCategoryStyle(slug, rawName);
+            var locTag = [fl.floor_name, ar.area_name].filter(Boolean).join(' · ');
+
+            if (!byKey[key]) {
+              var entry = {
+                key: key,
+                label: rawName,
+                shortLabel: style.shortLabel,
+                color: style.color,
+                bgSoft: style.bgSoft,
+                textColor: style.textColor,
+                emptyTarget: style.emptyTarget,
+                count: 0,
+                locations: [],
+                fill: null,
+                hasError: false,
+                hasValidFill: false
+              };
+              byKey[key] = entry;
+              items.push(entry);
+            }
+            var cur = byKey[key];
+            cur.count += 1;
+            if (locTag && cur.locations.indexOf(locTag) === -1) cur.locations.push(locTag);
+
+            var op = String(b.operational_status || '').toUpperCase();
+            var f = b.fill_percentage;
+            if (op === 'SENSOR_ERROR') {
+              cur.hasError = true;
+            } else if (typeof f === 'number' && isFinite(f)) {
+              cur.hasValidFill = true;
+              cur.fill = cur.fill === null ? f : Math.max(cur.fill, f);
+            }
+          });
+        });
+      });
+    }
+
+    if (items.length === 0 && st) {
+      COMPARTMENTS.forEach(function(cat) {
+        var meta = CAT_META[cat] || { label: fmtCat(cat), color: '#176B45', bg_soft: '#EDF6F0' };
+        var style = resolveCategoryStyle(cat, meta.label);
+        var fill = st.fill_levels ? st.fill_levels[cat] : null;
+        var hasErr = (st.sensor_error_categories || []).indexOf(cat) !== -1;
+        var valid = typeof fill === 'number' && isFinite(fill);
+        totalBins += 1;
+        items.push({
+          key: cat,
+          label: meta.label,
+          shortLabel: style.shortLabel,
+          color: style.color,
+          bgSoft: style.bgSoft,
+          textColor: style.textColor,
+          emptyTarget: cat,
+          count: 1,
+          locations: [],
+          fill: valid ? fill : null,
+          hasError: hasErr,
+          hasValidFill: valid
+        });
+      });
+    }
+
+    items.forEach(function(it) {
+      if (it.hasValidFill) it.hasError = false;
+    });
+
+    return { items: items, totalBins: totalBins, categoryCount: items.length };
   }
 
   function fmtTimeShort(iso) {
@@ -647,28 +756,42 @@ _DASHBOARD_JS = r"""
     if (!active) {
       telemetryHtml = '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-8 text-center"><h2 class="font-jakarta text-base font-bold text-[#14231B]">No Active Station Available</h2><p class="mt-1 text-xs text-[#617067]">Stations assigned to your work area will appear here automatically.</p></div>';
     } else {
-      var compCards = COMPARTMENTS.map(function(cat) {
-        var meta = CAT_META[cat];
-        var fill = active.fill_levels ? active.fill_levels[cat] : null;
-        var hasErr = (active.sensor_error_categories || []).indexOf(cat) !== -1;
-        var t = fillThresholdStyle(fill, hasErr);
+      var ovCompData = getStationCompartments(active);
+      var ovTargetOpts = '<option value="all"' + (state.emptyTarget === 'all' ? ' selected' : '') + '>All Compartments (' + ovCompData.totalBins + ' bins)</option>';
+      var seenTargets = {};
+      ovCompData.items.forEach(function(it) {
+        if (it.emptyTarget && !seenTargets[it.emptyTarget]) {
+          seenTargets[it.emptyTarget] = true;
+          ovTargetOpts += '<option value="' + esc(it.emptyTarget) + '"' + (state.emptyTarget === it.emptyTarget ? ' selected' : '') + '>' + esc(it.label) + ' Only</option>';
+        }
+      });
+
+      var compCards = ovCompData.items.map(function(it) {
+        var t = fillThresholdStyle(it.fill, it.hasError);
         var valid = t.level !== 'offline' && t.level !== 'error';
-        var pct = valid ? Math.round(fill) : null;
-        var barW = hasErr ? 100 : (valid ? Math.min(100, Math.max(0, pct)) : 0);
-        var isSel = state.emptyTarget === cat;
+        var pct = valid ? Math.round(it.fill) : null;
+        var barW = it.hasError ? 100 : (valid ? Math.min(100, Math.max(0, pct)) : 0);
+        var canIsolate = Boolean(it.emptyTarget);
+        var isSel = canIsolate && state.emptyTarget === it.emptyTarget;
         var numCls = !valid ? 'text-[#7A8880]' : (t.level === 'critical' ? 'text-[#B93832]' : (t.level === 'warning' ? 'text-[#9A6310]' : 'text-[#14532D]'));
+        var countChip = it.count > 1
+          ? '<span class="rounded-md bg-[#EEF3EE] px-1.5 py-0.5 text-[10px] font-mono font-bold text-[#4B5B52] shrink-0">×' + it.count + '</span>'
+          : '';
+        var subHint = !valid
+          ? (it.count > 1 ? (it.count + ' bins · awaiting ToF') : 'Awaiting ToF reading')
+          : (isSel ? 'Targeted to empty' : (canIsolate ? 'Click to isolate' : 'Reset via All Compartments'));
         return (
-          '<button type="button" data-ov-pick-comp="' + cat + '" class="text-left rounded-xl border p-4 transition-all ' +
-            (isSel ? 'bg-[#F4F9F5] border-[#14532D] ring-2 ring-[#14532D]/12 shadow-sm' : 'bg-[#FAFBFA] border-[#E5EAE4] hover:border-[#B6CEBE] hover:bg-white') + '">' +
+          '<button type="button" ' + (canIsolate ? ('data-ov-pick-comp="' + esc(it.emptyTarget) + '"') : 'disabled') + ' class="text-left rounded-xl border p-4 transition-all ' +
+            (isSel ? 'bg-[#F4F9F5] border-[#14532D] ring-2 ring-[#14532D]/12 shadow-sm' : (canIsolate ? 'bg-[#FAFBFA] border-[#E5EAE4] hover:border-[#B6CEBE] hover:bg-white' : 'bg-[#FAFBFA] border-[#E5EAE4] cursor-default')) + '">' +
             '<div class="flex items-start justify-between gap-2">' +
-              '<span class="inline-flex items-center gap-2 min-w-0 font-jakarta text-sm font-bold text-[#1A2620]"><span class="h-3 w-3 rounded-full shrink-0" style="background:' + meta.color + '"></span><span class="truncate">' + meta.label + '</span></span>' +
+              '<span class="inline-flex items-center gap-2 min-w-0 font-jakarta text-sm font-bold text-[#1A2620]"><span class="h-3 w-3 rounded-full shrink-0" style="background:' + it.color + '"></span><span class="truncate" title="' + esc(it.label) + '">' + esc(it.label) + '</span>' + countChip + '</span>' +
               '<span class="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold border whitespace-nowrap ' + t.badgeCls + '">' + esc(t.statusText) + '</span>' +
             '</div>' +
             '<div class="mt-3 flex items-baseline justify-between gap-2">' +
-              '<span class="font-jakarta text-2xl font-extrabold tabular-nums tracking-tight ' + numCls + '">' + (hasErr ? 'ERR' : (valid ? pct + '%' : 'N/A')) + '</span>' +
-              '<span class="text-[11px] text-[#6B7A71]">' + (!valid ? 'Awaiting ToF reading' : (isSel ? 'Targeted to empty' : 'Click to isolate')) + '</span>' +
+              '<span class="font-jakarta text-2xl font-extrabold tabular-nums tracking-tight ' + numCls + '">' + (it.hasError ? 'ERR' : (valid ? pct + '%' : 'N/A')) + '</span>' +
+              '<span class="text-[11px] text-[#6B7A71] truncate">' + esc(subHint) + '</span>' +
             '</div>' +
-            '<div class="mt-2.5 h-2.5 w-full rounded-full bg-[#E5ECE6] overflow-hidden"><div class="h-full rounded-full transition-all duration-300" style="width:' + barW + '%;background:' + t.barColor + ';opacity:' + (hasErr ? '0.35' : '1') + '"></div></div>' +
+            '<div class="mt-2.5 h-2.5 w-full rounded-full bg-[#E5ECE6] overflow-hidden"><div class="h-full rounded-full transition-all duration-300" style="width:' + barW + '%;background:' + t.barColor + ';opacity:' + (it.hasError ? '0.35' : '1') + '"></div></div>' +
           '</button>'
         );
       }).join('');
@@ -704,7 +827,7 @@ _DASHBOARD_JS = r"""
           '</div>' +
           '<div class="p-5 space-y-4">' +
             '<div class="flex flex-wrap items-center justify-between gap-2">' +
-              '<p class="text-xs text-[#617067] m-0">Select a compartment card to isolate, or reset all 4 at once.</p>' +
+              '<p class="text-xs text-[#617067] m-0">Showing ' + ovCompData.categoryCount + ' configured ' + (ovCompData.categoryCount === 1 ? 'category' : 'categories') + ' (' + ovCompData.totalBins + ' ' + (ovCompData.totalBins === 1 ? 'bin' : 'bins') + '). Select a card to isolate, or reset all at once.</p>' +
               '<span class="hidden sm:inline-flex items-center gap-3 text-[11px] text-[#65736A]">' +
                 '<span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#14532D]"></span>&lt;50%</span>' +
                 '<span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#D98A1C]"></span>50–79%</span>' +
@@ -721,11 +844,7 @@ _DASHBOARD_JS = r"""
             '<div class="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">' +
               wrapSelect(
                 '<select id="ov-empty-target" aria-label="Target compartment to empty" class="ss-select appearance-none w-full h-10 pl-4 pr-10 rounded-xl border border-[#DCE5DC] bg-white hover:bg-[#FAFBF9] text-xs font-semibold text-[#14231B] focus:outline-none focus:ring-2 focus:ring-[#14532D]/15 focus:border-[#14532D] cursor-pointer transition-colors">' +
-                  '<option value="all"' + (state.emptyTarget === 'all' ? ' selected' : '') + '>All Compartments</option>' +
-                  '<option value="plastic"' + (state.emptyTarget === 'plastic' ? ' selected' : '') + '>Plastic Only</option>' +
-                  '<option value="paper"' + (state.emptyTarget === 'paper' ? ' selected' : '') + '>Paper Only</option>' +
-                  '<option value="metal"' + (state.emptyTarget === 'metal' ? ' selected' : '') + '>Metal Only</option>' +
-                  '<option value="general"' + (state.emptyTarget === 'general' ? ' selected' : '') + '>General Waste Only</option>' +
+                  ovTargetOpts +
                 '</select>',
                 'w-full sm:w-auto shrink-0',
                 false
@@ -965,17 +1084,12 @@ _DASHBOARD_JS = r"""
     });
     var active = getActiveStation();
 
-    function fmtMini(st, cat) {
-      if ((st.sensor_error_categories || []).indexOf(cat) !== -1) return 'ERR';
-      var v = st.fill_levels ? st.fill_levels[cat] : null;
-      return (typeof v === 'number' && isFinite(v)) ? (Math.round(v) + '%') : 'N/A';
-    }
-
     if (filtered.length === 0) {
       return '<div class="p-8 text-center rounded-xl border border-dashed border-[#DCE5DC] bg-[#FAFBF9] text-xs text-[#65736A]">No stations currently match this operational filter.</div>';
     }
-    return '<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-3 pb-2">' + filtered.map(function(st) {
+    return '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pb-2">' + filtered.map(function(st) {
       var isSel = active && active.station_id === st.station_id;
+      var compData = getStationCompartments(st);
       var connLabel = st.has_sensor_error
         ? 'Sensor Error'
         : ((st.connectivity_status === 'UNKNOWN' || !st.updated_at)
@@ -983,32 +1097,40 @@ _DASHBOARD_JS = r"""
           : (st.is_online ? 'Online' : (st.is_stale ? 'Offline (Stale)' : 'Offline')));
       var sigColor = st.has_sensor_error ? 'text-[#9A3412]' : (st.is_online ? 'text-[#48A868]' : 'text-[#65736A]');
 
+      var chipsHtml = compData.items.map(function(it) {
+        var valStr = it.hasError ? 'ERR' : (it.hasValidFill ? (Math.round(it.fill) + '%') : 'N/A');
+        var cntTag = it.count > 1 ? (' ×' + it.count) : '';
+        return '<div class="min-w-0 px-2 py-1.5 rounded-lg flex items-center justify-between gap-1.5" style="background:' + it.bgSoft + '" title="' + esc(it.label + (it.count > 1 ? (' (' + it.count + ' bins)') : '') + ': ' + valStr) + '">' +
+          '<span class="inline-flex items-center gap-1 min-w-0 text-[10px] font-semibold text-[#3C4B42] truncate"><span class="h-1.5 w-1.5 rounded-full shrink-0" style="background:' + it.color + '"></span><span class="truncate">' + esc(it.shortLabel + cntTag) + '</span></span>' +
+          '<span class="text-[10px] font-mono font-bold shrink-0" style="color:' + it.textColor + '">' + esc(valStr) + '</span>' +
+        '</div>';
+      }).join('');
+
       return (
-        '<div data-fleet-select="' + esc(st.station_id) + '" class="min-w-0 p-3.5 rounded-xl border cursor-pointer transition-all ' +
+        '<div data-fleet-select="' + esc(st.station_id) + '" class="min-w-0 p-3.5 rounded-xl border cursor-pointer transition-all flex flex-col justify-between ' +
           (isSel ? 'border-[#176B45] bg-[#E9F3ED]/30 ring-1 ring-[#176B45]/25 shadow-sm' : 'border-[#E1E8E1] bg-white hover:border-[#B6CEBE]') + '">' +
-          '<div class="flex items-start justify-between gap-2 mb-2.5">' +
-            '<div class="min-w-0 flex-1">' +
-              '<h4 class="font-bold text-xs sm:text-sm text-[#202A25] font-jakarta truncate" title="' + esc(st.name) + '">' + esc(st.name) + '</h4>' +
-              '<div class="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] text-[#65736A]">' +
-                '<span class="font-mono bg-[#EFF2EF] px-1.5 py-0.5 rounded text-[10px] font-semibold whitespace-nowrap">' + esc(st.station_id) + '</span>' +
-                (hasValidCoords(st)
-                  ? '<span class="inline-flex items-center gap-1 text-[10px] font-mono whitespace-nowrap">' + (ICONS.map_pin || '') + st.latitude.toFixed(4) + ', ' + st.longitude.toFixed(4) + '</span>'
-                  : '<span class="text-[10px] text-[#65736A]/70 italic whitespace-nowrap">GPS Pending</span>') +
+          '<div>' +
+            '<div class="flex items-start justify-between gap-2 mb-2.5">' +
+              '<div class="min-w-0 flex-1">' +
+                '<h4 class="font-bold text-xs sm:text-sm text-[#202A25] font-jakarta truncate" title="' + esc(st.name) + '">' + esc(st.name) + '</h4>' +
+                '<div class="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] text-[#65736A]">' +
+                  '<span class="font-mono bg-[#EFF2EF] px-1.5 py-0.5 rounded text-[10px] font-semibold whitespace-nowrap">' + esc(st.station_id) + '</span>' +
+                  (hasValidCoords(st)
+                    ? '<span class="inline-flex items-center gap-1 text-[10px] font-mono whitespace-nowrap">' + (ICONS.map_pin || '') + st.latitude.toFixed(4) + ', ' + st.longitude.toFixed(4) + '</span>'
+                    : '<span class="text-[10px] text-[#65736A]/70 italic whitespace-nowrap">GPS Pending</span>') +
+                '</div>' +
+              '</div>' +
+              '<div class="flex items-center gap-1 shrink-0">' +
+                renderStatusBadgeHtml(st) +
+                '<button type="button" data-open-qr="' + esc(st.station_id) + '" title="QR GPS Provisioning" class="h-7 w-7 grid place-items-center rounded-lg border border-[#E1E8E1] bg-white hover:bg-[#E9F3ED] text-[#14532D] transition-colors shrink-0">' + (ICONS.qr_code || '') + '</button>' +
               '</div>' +
             '</div>' +
-            '<div class="flex items-center gap-1 shrink-0">' +
-              renderStatusBadgeHtml(st) +
-              '<button type="button" data-open-qr="' + esc(st.station_id) + '" title="QR GPS Provisioning" class="h-7 w-7 grid place-items-center rounded-lg border border-[#E1E8E1] bg-white hover:bg-[#E9F3ED] text-[#14532D] transition-colors shrink-0">' + (ICONS.qr_code || '') + '</button>' +
+            '<div class="grid grid-cols-2 gap-1.5 pt-2.5 border-t border-[#E1E8E1]/80">' +
+              chipsHtml +
             '</div>' +
           '</div>' +
-          '<div class="grid grid-cols-4 gap-1.5 pt-2.5 border-t border-[#E1E8E1]/80 text-center">' +
-            '<div class="min-w-0 px-1 py-1.5 rounded-lg bg-[#E9F6F5]"><span class="text-[10px] text-[#65736A] font-medium block truncate">Plastic</span><span class="text-[11px] font-mono font-bold text-[#38A6A0]">' + fmtMini(st, 'plastic') + '</span></div>' +
-            '<div class="min-w-0 px-1 py-1.5 rounded-lg bg-[#FCF5E9]"><span class="text-[10px] text-[#65736A] font-medium block truncate">Paper</span><span class="text-[11px] font-mono font-bold text-[#D49A3A]">' + fmtMini(st, 'paper') + '</span></div>' +
-            '<div class="min-w-0 px-1 py-1.5 rounded-lg bg-[#F0F3F7]"><span class="text-[10px] text-[#65736A] font-medium block truncate">Metal</span><span class="text-[11px] font-mono font-bold text-[#71849A]">' + fmtMini(st, 'metal') + '</span></div>' +
-            '<div class="min-w-0 px-1 py-1.5 rounded-lg bg-[#F4F2F0]"><span class="text-[10px] text-[#65736A] font-medium block truncate">General</span><span class="text-[11px] font-mono font-bold text-[#776F68]">' + fmtMini(st, 'general') + '</span></div>' +
-          '</div>' +
           '<div class="flex items-center justify-between gap-2 mt-2.5 text-[11px] text-[#65736A] pt-2 border-t border-[#E1E8E1]/50">' +
-            '<span class="inline-flex items-center gap-1.5 whitespace-nowrap"><span class="' + sigColor + '">' + (ICONS.signal || '') + '</span><span>' + esc(connLabel) + '</span></span>' +
+            '<span class="inline-flex items-center gap-1.5 whitespace-nowrap"><span class="' + sigColor + '">' + (ICONS.signal || '') + '</span><span>' + esc(connLabel) + '</span><span class="text-[#B8C4BC]">·</span><span class="font-mono text-[10px]">' + compData.totalBins + ' ' + (compData.totalBins === 1 ? 'bin' : 'bins') + '</span></span>' +
             '<span class="font-mono whitespace-nowrap">' + (st.updated_at ? ('Reading ' + fmtTimeShort(st.updated_at)) : 'No reading') + '</span>' +
           '</div>' +
         '</div>'
@@ -1041,34 +1163,42 @@ _DASHBOARD_JS = r"""
       return '<section class="flex flex-col h-full min-h-0 justify-center bg-white rounded-2xl border border-[#E5EAE4] p-8 text-center text-[#65736A] space-y-2"><h4 class="font-bold text-sm text-[#14231B] font-jakarta">No Station Selected</h4><p class="text-xs max-w-xs mx-auto m-0">Select a station from Campus Station Fleet to inspect compartment fill gauges, QR GPS provisioning, and emptying controls.</p></section>';
     }
 
+    var compData = getStationCompartments(st);
     var maxFillStr = (typeof st.max_fill_pct === 'number' && isFinite(st.max_fill_pct)) ? (Math.round(st.max_fill_pct) + '%') : 'N/A';
 
-    var gaugesHtml = COMPARTMENTS.map(function(cat) {
-      var meta = CAT_META[cat];
-      var pct = st.fill_levels ? st.fill_levels[cat] : null;
-      var hasErr = (st.sensor_error_categories || []).indexOf(cat) !== -1;
-      var isUnavail = typeof pct !== 'number' || !isFinite(pct);
-      var num = isUnavail ? 0 : Math.min(100, Math.max(0, pct));
-      var barColor = hasErr ? '#9A3412' : (isUnavail ? '#CBD5E1' : (num >= 85 ? '#C84F49' : (num >= 60 ? '#C48419' : meta.color)));
+    var gaugesHtml = compData.items.map(function(it) {
+      var isUnavail = !it.hasValidFill;
+      var num = isUnavail ? 0 : Math.min(100, Math.max(0, it.fill));
+      var barColor = it.hasError ? '#9A3412' : (isUnavail ? '#CBD5E1' : (num >= 85 ? '#C84F49' : (num >= 60 ? '#C48419' : it.color)));
       var pctColor = num >= 85 ? 'text-[#C84F49]' : (num >= 60 ? 'text-[#C48419]' : 'text-[#1A2620]');
-      var busy = state.inspectorEmptying === cat;
+      var busy = it.emptyTarget && state.inspectorEmptying === it.emptyTarget;
+      var countPill = it.count > 1
+        ? '<span class="rounded-md bg-[#EEF3EE] px-1.5 py-0.5 text-[10px] font-mono font-bold text-[#4B5B52] shrink-0" title="' + esc(it.locations.join(', ')) + '">×' + it.count + '</span>'
+        : '';
+      var locNote = it.count > 1 && it.locations.length > 0
+        ? '<div class="text-[10px] text-[#6B7A71] truncate" title="' + esc(it.locations.join(', ')) + '">' + esc(it.locations.join(' · ')) + '</div>'
+        : '';
+      var emptyBtnHtml = it.emptyTarget
+        ? '<button type="button" data-insp-empty="' + esc(it.emptyTarget) + '" ' + (state.inspectorEmptying ? 'disabled' : '') + ' class="shrink-0 inline-flex items-center justify-center gap-1 h-8 px-3 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F2F7F3] text-[11px] font-semibold text-[#14231B] disabled:opacity-50 whitespace-nowrap">' +
+            (ICONS.trash || '') + '<span>' + (busy ? 'Emptying…' : 'Empty') + '</span>' +
+          '</button>'
+        : '<span class="shrink-0 inline-flex items-center h-8 px-2.5 rounded-full bg-[#EFF3EF] text-[10px] font-semibold text-[#5E6D64] whitespace-nowrap" title="Use Confirm Emptying Bins below to reset all compartments">Reset via All</span>';
 
       return (
         '<div class="p-3 rounded-xl border border-[#E5EAE4] bg-[#F8F9F6] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">' +
           '<div class="flex-1 space-y-1.5 min-w-0">' +
             '<div class="flex items-center justify-between gap-2 text-xs">' +
-              '<span class="inline-flex items-center gap-1.5 font-semibold text-[#1A2620] min-w-0 truncate"><span class="h-2.5 w-2.5 rounded-full shrink-0" style="background:' + meta.color + '"></span><span class="truncate">' + esc(meta.label) + '</span></span>' +
-              (hasErr
+              '<span class="inline-flex items-center gap-1.5 font-semibold text-[#1A2620] min-w-0"><span class="h-2.5 w-2.5 rounded-full shrink-0" style="background:' + it.color + '"></span><span class="truncate" title="' + esc(it.label) + '">' + esc(it.label) + '</span>' + countPill + '</span>' +
+              (it.hasError
                 ? '<span class="text-[10px] font-mono font-bold text-[#9A3412] bg-[#FFEDE5] px-1.5 py-0.5 rounded whitespace-nowrap">SENSOR ERROR</span>'
                 : (isUnavail
                   ? '<span class="text-[10px] font-bold text-[#606E66] bg-[#EFF2EF] px-2 py-0.5 rounded-full whitespace-nowrap">N/A</span>'
                   : '<span class="font-mono font-bold text-xs whitespace-nowrap ' + pctColor + '">' + Math.round(num) + '%</span>')) +
             '</div>' +
-            '<div class="w-full h-2 rounded-full bg-[#E5ECE6] overflow-hidden"><div class="h-full rounded-full transition-all duration-300" style="width:' + (hasErr ? 100 : (isUnavail ? 0 : num)) + '%;background:' + barColor + ';opacity:' + (hasErr ? '0.35' : '1') + '"></div></div>' +
+            '<div class="w-full h-2 rounded-full bg-[#E5ECE6] overflow-hidden"><div class="h-full rounded-full transition-all duration-300" style="width:' + (it.hasError ? 100 : (isUnavail ? 0 : num)) + '%;background:' + barColor + ';opacity:' + (it.hasError ? '0.35' : '1') + '"></div></div>' +
+            locNote +
           '</div>' +
-          '<button type="button" data-insp-empty="' + cat + '" ' + (state.inspectorEmptying ? 'disabled' : '') + ' class="shrink-0 inline-flex items-center justify-center gap-1 h-8 px-3 rounded-full border border-[#DCE5DC] bg-white hover:bg-[#F2F7F3] text-[11px] font-semibold text-[#14231B] disabled:opacity-50 whitespace-nowrap">' +
-            (ICONS.trash || '') + '<span>' + (busy ? 'Emptying…' : 'Empty') + '</span>' +
-          '</button>' +
+          emptyBtnHtml +
         '</div>'
       );
     }).join('');
@@ -1099,7 +1229,7 @@ _DASHBOARD_JS = r"""
           (state.inspectorError ? '<div class="p-3 rounded-xl bg-[#FFF0EE] border border-[#FADAD7] text-xs font-medium text-[#C84F49]">' + esc(state.inspectorError) + '</div>' : '') +
           '<div class="space-y-2.5">' +
             '<div class="flex items-center justify-between text-xs font-bold text-[#65736A] uppercase tracking-wider font-jakarta">' +
-              '<span>Compartment Fill Gauges</span>' +
+              '<span>Compartment Fill Gauges (' + compData.categoryCount + ')</span>' +
               '<span class="font-mono text-[#14231B] whitespace-nowrap">Max Fill: ' + esc(maxFillStr) + '</span>' +
             '</div>' +
             '<div class="space-y-2">' + gaugesHtml + '</div>' +
@@ -1108,7 +1238,7 @@ _DASHBOARD_JS = r"""
             '<div><label class="block text-[11px] font-semibold text-[#55645C] mb-1">Maintenance Notes (Optional)</label>' +
             '<input id="insp-empty-notes" type="text" value="' + esc(state.inspectorNotes) + '" placeholder="e.g., Full liner replacement &amp; ToF calibration check" class="w-full h-9 px-3 text-xs border border-[#DCE5DC] rounded-xl bg-white text-[#1A2620]" /></div>' +
             '<div class="flex flex-wrap items-center justify-between gap-2">' +
-              '<span class="text-xs text-[#65736A]">Reset all 4 compartments at once:</span>' +
+              '<span class="text-xs text-[#65736A]">Reset all ' + compData.totalBins + ' ' + (compData.totalBins === 1 ? 'compartment' : 'compartments') + ' at once:</span>' +
               '<button type="button" data-insp-empty="all" ' + (state.inspectorEmptying ? 'disabled' : '') + ' class="h-9 px-4 rounded-full bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold disabled:opacity-50 whitespace-nowrap">' +
                 (state.inspectorEmptying === 'all' ? 'Emptying Bins...' : 'Confirm Emptying Bins') +
               '</button>' +
@@ -1431,15 +1561,15 @@ _DASHBOARD_JS = r"""
           '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-2 min-w-0"><span class="text-xs font-semibold text-[#5E6D64]">Total Verified Disposals</span><div class="flex items-baseline gap-2 flex-wrap"><span class="font-jakarta text-2xl font-extrabold text-[#14231B] tabular-nums">' + (d.total_drops || 0).toLocaleString() + '</span><span class="text-xs text-[#617067]">' + esc((d.range_label || '').toLowerCase()) + '</span></div><span class="inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-[#F4F7F4] text-[#4B5B52]">' + (d.peak_hour_label ? 'Peak ' + esc(d.peak_hour_label) + ' (' + d.peak_hour_count + ')' : 'No peak activity yet') + '</span></div>' +
           '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-2 min-w-0"><span class="text-xs font-semibold text-[#5E6D64]">AI Verification Reliability</span><div class="flex items-baseline gap-2 flex-wrap"><span class="font-jakarta text-2xl font-extrabold text-[#14231B] tabular-nums">' + confStr + '</span><span class="text-xs text-[#617067]">avg confidence</span></div><span class="inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-[#FFF6E4] text-[#9A6310]">' + (d.high_confidence_errors || 0) + ' clear mistakes · ' + (d.low_confidence_drops || 0) + ' ambiguous</span></div>' +
         '</section>' +
-        '<section class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">' +
-          '<div class="lg:col-span-7 min-w-0 bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-4">' +
+        '<section class="grid grid-cols-1 lg:grid-cols-[1.35fr_1fr] gap-5 items-stretch">' +
+          '<div class="min-w-0 h-full flex flex-col bg-white rounded-2xl border border-[#E5EAE4] p-5 gap-4">' +
             '<div><h3 class="font-jakarta text-sm sm:text-base font-bold text-[#14231B]">Student Mistake Matrix (AI Predicted vs. Actual Bin)</h3><p class="text-xs text-[#617067] m-0">Green diagonal = correct sorts. Highlighted off-diagonal cells show recurring student mistakes.</p></div>' +
             '<div class="w-full overflow-x-auto"><table class="w-full min-w-[440px] border-separate border-spacing-1.5 text-xs"><thead><tr><th class="text-left py-1.5 px-2 text-[11px] text-[#617067] whitespace-nowrap">Predicted ↓ / Bin →</th><th class="text-center py-1.5 px-2 text-[11px] whitespace-nowrap">Plastic</th><th class="text-center py-1.5 px-2 text-[11px] whitespace-nowrap">Paper</th><th class="text-center py-1.5 px-2 text-[11px] whitespace-nowrap">Metal</th><th class="text-center py-1.5 px-2 text-[11px] whitespace-nowrap">General</th></tr></thead><tbody>' + matrixRows + '</tbody></table></div>' +
-            '<div class="pt-3 border-t border-[#EFF3EE] space-y-2"><span class="text-xs font-bold text-[#14231B]">Top Student Mis-Sorting Patterns</span>' + mistakesHtml + '</div>' +
+            '<div class="mt-auto pt-3.5 border-t border-[#EFF3EE] space-y-2"><span class="text-xs font-bold text-[#14231B]">Top Student Mis-Sorting Patterns</span>' + mistakesHtml + '</div>' +
           '</div>' +
-          '<div class="lg:col-span-5 min-w-0 bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-3.5">' +
+          '<div class="min-w-0 h-full flex flex-col bg-white rounded-2xl border border-[#E5EAE4] p-5 gap-3.5">' +
             '<div><h3 class="font-jakarta text-sm sm:text-base font-bold text-[#14231B]">Stream Volume &amp; Accuracy</h3><p class="text-xs text-[#617067] m-0">Share of total volume and sorting accuracy per category.</p></div>' +
-            streamsHtml +
+            '<div class="flex-1 flex flex-col justify-between gap-3">' + streamsHtml + '</div>' +
           '</div>' +
         '</section>' +
         '<section class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-4 min-w-0">' +
@@ -2266,7 +2396,7 @@ _DASHBOARD_JS = r"""
         if (fleetSlot) {
           fleetSlot.querySelectorAll('[data-fleet-select]').forEach(function(el) {
             var isSel = el.getAttribute('data-fleet-select') === sid;
-            el.className = 'min-w-0 p-3.5 rounded-xl border cursor-pointer transition-all ' +
+            el.className = 'min-w-0 p-3.5 rounded-xl border cursor-pointer transition-all flex flex-col justify-between ' +
               (isSel ? 'border-[#176B45] bg-[#E9F3ED]/30 ring-1 ring-[#176B45]/25 shadow-sm' : 'border-[#E1E8E1] bg-white hover:border-[#B6CEBE]');
           });
         }
