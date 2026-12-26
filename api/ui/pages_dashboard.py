@@ -904,16 +904,10 @@ _DASHBOARD_JS = r"""
         '</section>'
       : '';
 
-    var adminKpiCards = isAdmin
-      ? '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-2"><span class="text-xs font-semibold text-[#5E6D64]">AI Events Logged</span><div class="font-jakarta text-2xl font-extrabold text-[#14231B] tabular-nums">' + kpi.eventsLogged.toLocaleString() + '</div><span class="inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold bg-[#EEF5F0] text-[#14532D]">' + (kpi.avgConfidence != null ? 'Avg ' + kpi.avgConfidence + '% AI confidence' : 'Awaiting drop events') + '</span></div>' +
-        '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-2"><span class="text-xs font-semibold text-[#5E6D64]">Sensor Health</span><div class="flex items-baseline gap-2"><span class="font-jakarta text-2xl font-extrabold text-[#14231B] tabular-nums">' + kpi.activeToF + ' / ' + kpi.totalBins + '</span><span class="text-xs font-semibold text-[#5E6D64]">Active ToF</span></div><span class="inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold ' + (kpi.offlineOrNa > 0 ? 'bg-[#FFF6E4] text-[#9A6310]' : 'bg-[#E9F4EC] text-[#14532D]') + '">' + (kpi.totalBins === 0 ? 'No bins configured' : (kpi.offlineOrNa > 0 ? kpi.offlineOrNa + ' offline / N/A' : 'All sensors reporting')) + '</span></div>'
-      : '';
-
     return (
-      '<section class="grid grid-cols-1 sm:grid-cols-2 ' + (isAdmin ? 'xl:grid-cols-4 ' : '') + 'gap-4">' +
+      '<section class="grid grid-cols-1 sm:grid-cols-2 gap-4">' +
         '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-2"><span class="text-xs font-semibold text-[#5E6D64]">Active Stations Online</span><div class="font-jakarta text-2xl font-extrabold text-[#14231B] tabular-nums">' + kpi.onlineStations + ' / ' + kpi.totalStations + '</div><span class="inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold bg-[#E9F4EC] text-[#14532D]">' + (kpi.onlineStations > 0 ? 'Live heartbeat active' : 'Awaiting heartbeat') + '</span></div>' +
         '<div class="bg-white rounded-2xl border ' + (kpi.criticalBins > 0 ? 'border-[#F7CBC5]' : 'border-[#E5EAE4]') + ' p-5 space-y-2"><span class="text-xs font-semibold text-[#5E6D64]">Critical Bins (≥80%)</span><div class="font-jakarta text-2xl font-extrabold tabular-nums ' + (kpi.criticalBins > 0 ? 'text-[#B93832]' : 'text-[#14231B]') + '">' + kpi.criticalBins + '</div><span class="inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold ' + (kpi.criticalBins > 0 ? 'bg-[#FFF0EE] text-[#B93832]' : 'bg-[#E9F4EC] text-[#14532D]') + '">' + (kpi.criticalBins > 0 ? 'Emptying required' : 'All compartments healthy') + '</span></div>' +
-        adminKpiCards +
       '</section>' +
       '<section class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start mt-5">' +
         '<div class="lg:col-span-7 min-w-0">' + telemetryHtml + '</div>' +
