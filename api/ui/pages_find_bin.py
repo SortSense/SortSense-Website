@@ -887,23 +887,23 @@ def render_find_bin_page(
             div(
                 div(
                     aria_hidden="true",
-                    class_="hidden lg:block pointer-events-none absolute top-0 left-0 right-2 h-4 bg-gradient-to-b from-[#F7F8F4] to-transparent z-10 rounded-t-xl",
+                    class_="hidden lg:block pointer-events-none absolute top-0 left-0 right-2 h-4 bg-gradient-to-b from-[#f8f9f5] to-transparent z-10 rounded-t-xl",
                 ),
                 div(
                     id="locator-station-list",
-                    class_="min-h-screen lg:min-h-0 h-auto overflow-visible pt-1 pb-8 px-0 space-y-3 lg:flex-1 lg:overflow-y-auto lg:pt-3 lg:pb-7 lg:px-2 lg:scroll-pt-3 lg:scroll-pb-7 lg:scrollbar-none",
+                    class_="max-h-[560px] lg:max-h-none overflow-y-auto space-y-3 pt-1 pb-10 pr-1.5 lg:flex-1 lg:min-h-0 lg:pt-3 lg:pb-10 lg:px-2 scroll-pt-3 scroll-pb-10",
                 ),
                 div(
                     aria_hidden="true",
-                    class_="hidden lg:block pointer-events-none absolute bottom-0 left-0 right-2 h-6 bg-gradient-to-t from-[#F7F8F4] to-transparent z-10 rounded-b-xl",
+                    class_="pointer-events-none absolute bottom-0 left-0 right-2 h-16 bg-gradient-to-t from-[#f8f9f5] to-transparent z-10 rounded-b-xl",
                 ),
                 id="locator-list-panel",
-                class_="hidden lg:flex lg:col-span-5 relative flex-col min-w-0 h-auto overflow-visible lg:min-h-0 lg:h-[calc(100vh-285px)] lg:min-h-[500px] lg:max-h-[680px]",
+                class_="hidden lg:flex lg:col-span-5 relative flex-col min-w-0 mb-8 lg:mb-0 lg:min-h-0 lg:h-[calc(100vh-285px)] lg:min-h-[500px] lg:max-h-[680px]",
             ),
-            class_="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch min-h-0",
+            class_="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch min-h-0 mb-8",
         ),
         raw(f'<script id="locator-initial-data" type="application/json">{payload_json}</script>'),
-        class_="flex-1 w-full min-w-0 max-w-6xl mx-auto px-4 sm:px-6 lg:px-12 pt-8 sm:pt-10 pb-10 space-y-5 min-h-screen lg:min-h-0 overflow-x-clip",
+        class_="flex-1 w-full min-w-0 max-w-6xl mx-auto px-4 sm:px-6 lg:px-12 pt-8 sm:pt-10 pb-10 space-y-5 overflow-x-clip",
     )
 
     return render_page_shell(

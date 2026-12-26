@@ -220,8 +220,9 @@ class TestPurePythonLoginFindBinAndDashboard:
         assert 'id="locator-mobile-list-count"' in html
         assert 'id="locator-mobile-pin-sheet"' in html
         assert "h-[65vh]" in html
-        assert "min-h-screen lg:min-h-0 h-auto overflow-visible" in html
-        assert "max-h-[560px]" not in html
+        assert "max-h-[560px] lg:max-h-none overflow-y-auto space-y-3 pt-1 pb-10" in html
+        assert "h-16 bg-gradient-to-t from-[#f8f9f5] to-transparent" in html
+        assert "mb-8" in html
         assert "pt-8 sm:pt-10 pb-10" in html
         assert "lg:h-[calc(100vh-285px)]" in html
         assert "pointer-events-none" in html
