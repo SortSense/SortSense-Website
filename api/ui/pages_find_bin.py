@@ -450,7 +450,7 @@ _FIND_BIN_JS = r"""
     document.querySelectorAll('[data-cat-pill]').forEach(function(btn) {
       var slug = btn.getAttribute('data-cat-pill');
       var active = slug === state.category;
-      btn.className = 'inline-flex items-center justify-center rounded-full h-9 px-3.5 text-xs font-semibold transition-colors border whitespace-nowrap ' +
+      btn.className = 'inline-flex items-center justify-center rounded-full h-9 px-3.5 text-xs font-semibold transition-colors border whitespace-nowrap shrink-0 ' +
         (active
           ? 'bg-[#14532D] text-white border-[#14532D] shadow-sm'
           : 'bg-white text-[#48574E] border-[#DCE5DC] hover:bg-[#F2F7F3] hover:text-[#14532D]');
@@ -590,14 +590,14 @@ def render_find_bin_page(
             "All streams",
             type="button",
             data_cat_pill="all",
-            class_="inline-flex items-center justify-center rounded-full h-9 px-3.5 text-xs font-semibold transition-colors border whitespace-nowrap bg-[#14532D] text-white border-[#14532D] shadow-sm",
+            class_="inline-flex items-center justify-center rounded-full h-9 px-3.5 text-xs font-semibold transition-colors border whitespace-nowrap shrink-0 bg-[#14532D] text-white border-[#14532D] shadow-sm",
         )
     ] + [
         button(
             cat["name"],
             type="button",
             data_cat_pill=cat["slug"],
-            class_="inline-flex items-center justify-center rounded-full h-9 px-3.5 text-xs font-semibold transition-colors border whitespace-nowrap bg-white text-[#48574E] border-[#DCE5DC] hover:bg-[#F2F7F3] hover:text-[#14532D]",
+            class_="inline-flex items-center justify-center rounded-full h-9 px-3.5 text-xs font-semibold transition-colors border whitespace-nowrap shrink-0 bg-white text-[#48574E] border-[#DCE5DC] hover:bg-[#F2F7F3] hover:text-[#14532D]",
         )
         for cat in CATEGORY_CATALOG
     ]
@@ -688,15 +688,18 @@ def render_find_bin_page(
                 id="locator-filter-row-1",
                 class_="mt-4 pt-4 border-t border-[#EDF1EC] flex flex-col lg:flex-row lg:items-center justify-between gap-3",
             ),
-            # Row 2: Waste-Stream Filter Pills
+            # Row 2: Waste-Stream Filter Pills (single-row horizontal scroll on mobile, wrapped on sm+)
             div(
                 span(
                     "Waste stream:",
-                    class_="text-[11px] font-bold uppercase tracking-wider text-[#6B7A71] mr-1 whitespace-nowrap",
+                    class_="text-[11px] font-bold uppercase tracking-wider text-[#6B7A71] sm:mr-1 whitespace-nowrap shrink-0",
                 ),
-                div(*cat_pills, class_="flex flex-wrap items-center gap-2"),
+                div(
+                    *cat_pills,
+                    class_="mobile-h-scroll flex flex-nowrap sm:flex-wrap items-center justify-start gap-2 pb-1 -mx-1 px-1 overflow-x-auto scrollbar-none min-w-0 max-w-full",
+                ),
                 id="locator-filter-row-2",
-                class_="mt-3 pt-3 border-t border-[#F1F5F1] flex flex-wrap items-center gap-2",
+                class_="mt-3 pt-3 border-t border-[#F1F5F1] flex flex-col sm:flex-row sm:items-center gap-2 min-w-0 scroll-mt-24",
             ),
             div(
                 id="locator-error",
@@ -704,9 +707,9 @@ def render_find_bin_page(
                 class_="hidden mt-3 px-3.5 py-2.5 rounded-xl bg-[#FFF0EE] border border-[#FADAD7] text-xs font-medium text-[#B93832]",
             ),
             id="locator-filter-bar",
-            class_="relative z-10 bg-white rounded-2xl border border-[#E5EAE4] p-4 sm:p-5 shadow-[0_1px_3px_rgba(20,83,45,0.03)]",
+            class_="relative z-10 w-full min-w-0 max-w-full bg-white rounded-2xl border border-[#E5EAE4] p-4 sm:p-5 shadow-[0_1px_3px_rgba(20,83,45,0.03)] scroll-mt-24",
         ),
-        # Split Map + Scrollable Station Cards Grid (viewport-fitted with internal scroll padding & soft edge fades)
+        # Split Map + Station Cards Grid (natural document flow on mobile; viewport-fitted internal scroll on desktop lg+)
         section(
             div(
                 div(
@@ -722,18 +725,18 @@ def render_find_bin_page(
                 ),
                 div(
                     id="locator-station-list",
-                    class_="flex-1 min-h-0 space-y-3 max-h-[560px] lg:max-h-none overflow-y-auto pt-3 pb-7 px-1.5 sm:px-2 scroll-pt-3 scroll-pb-7 scrollbar-none",
+                    class_="h-auto overflow-visible pt-2 pb-8 px-0 space-y-3 lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:pt-3 lg:pb-7 lg:px-2 lg:scroll-pt-3 lg:scroll-pb-7 lg:scrollbar-none",
                 ),
                 div(
                     aria_hidden="true",
                     class_="hidden lg:block pointer-events-none absolute bottom-0 left-0 right-2 h-6 bg-gradient-to-t from-[#F7F8F4] to-transparent z-10 rounded-b-xl",
                 ),
-                class_="lg:col-span-5 relative flex flex-col min-w-0 min-h-0 lg:h-[calc(100vh-285px)] lg:min-h-[500px] lg:max-h-[680px]",
+                class_="lg:col-span-5 relative flex flex-col min-w-0 h-auto overflow-visible lg:min-h-0 lg:h-[calc(100vh-285px)] lg:min-h-[500px] lg:max-h-[680px]",
             ),
             class_="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch min-h-0",
         ),
         raw(f'<script id="locator-initial-data" type="application/json">{payload_json}</script>'),
-        class_="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-12 pt-5 pb-8 space-y-5 overflow-x-clip",
+        class_="flex-1 w-full min-w-0 max-w-6xl mx-auto px-4 sm:px-6 lg:px-12 pt-8 sm:pt-10 pb-10 space-y-5 overflow-x-clip",
     )
 
     return render_page_shell(
