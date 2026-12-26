@@ -905,11 +905,9 @@ _DASHBOARD_JS = r"""
       : '';
 
     return (
-      '<section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">' +
+      '<section class="grid grid-cols-1 sm:grid-cols-2 gap-4">' +
         '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-2"><span class="text-xs font-semibold text-[#5E6D64]">Active Stations Online</span><div class="font-jakarta text-2xl font-extrabold text-[#14231B] tabular-nums">' + kpi.onlineStations + ' / ' + kpi.totalStations + '</div><span class="inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold bg-[#E9F4EC] text-[#14532D]">' + (kpi.onlineStations > 0 ? 'Live heartbeat active' : 'Awaiting heartbeat') + '</span></div>' +
         '<div class="bg-white rounded-2xl border ' + (kpi.criticalBins > 0 ? 'border-[#F7CBC5]' : 'border-[#E5EAE4]') + ' p-5 space-y-2"><span class="text-xs font-semibold text-[#5E6D64]">Critical Bins (≥80%)</span><div class="font-jakarta text-2xl font-extrabold tabular-nums ' + (kpi.criticalBins > 0 ? 'text-[#B93832]' : 'text-[#14231B]') + '">' + kpi.criticalBins + '</div><span class="inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold ' + (kpi.criticalBins > 0 ? 'bg-[#FFF0EE] text-[#B93832]' : 'bg-[#E9F4EC] text-[#14532D]') + '">' + (kpi.criticalBins > 0 ? 'Emptying required' : 'All compartments healthy') + '</span></div>' +
-        '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-2"><span class="text-xs font-semibold text-[#5E6D64]">AI Events Logged</span><div class="font-jakarta text-2xl font-extrabold text-[#14231B] tabular-nums">' + (isAdmin ? kpi.eventsLogged.toLocaleString() : '—') + '</div><span class="inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold bg-[#EEF5F0] text-[#14532D]">' + (isAdmin ? (kpi.avgConfidence != null ? 'Avg ' + kpi.avgConfidence + '% AI confidence' : 'Awaiting drop events') : 'Field dispatch view') + '</span></div>' +
-        '<div class="bg-white rounded-2xl border border-[#E5EAE4] p-5 space-y-2"><span class="text-xs font-semibold text-[#5E6D64]">Sensor Health</span><div class="flex items-baseline gap-2"><span class="font-jakarta text-2xl font-extrabold text-[#14231B] tabular-nums">' + kpi.activeToF + ' / ' + kpi.totalBins + '</span><span class="text-xs font-semibold text-[#5E6D64]">Active ToF</span></div><span class="inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold ' + (kpi.offlineOrNa > 0 ? 'bg-[#FFF6E4] text-[#9A6310]' : 'bg-[#E9F4EC] text-[#14532D]') + '">' + (kpi.totalBins === 0 ? 'No bins configured' : (kpi.offlineOrNa > 0 ? kpi.offlineOrNa + ' offline / N/A' : 'All sensors reporting')) + '</span></div>' +
       '</section>' +
       '<section class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start mt-5">' +
         '<div class="lg:col-span-7 min-w-0">' + telemetryHtml + '</div>' +
@@ -1376,14 +1374,20 @@ _DASHBOARD_JS = r"""
 
     var simBins = [];
     (state.adminStations || []).forEach(function(st) {
+      var isHwStation = String(st.station_code || '').toUpperCase() === 'NTHU-SHUIMU';
       (st.bins || []).forEach(function(b) {
         if (b && b.bin_id && b.is_active !== false) {
           simBins.push({
             bin_id: b.bin_id,
-            label: st.station_code + ' — ' + (b.category_name || 'Bin') + ' (' + String(b.bin_id).slice(0, 8) + ')'
+            isHw: isHwStation,
+            label: st.station_code + ' — ' + (b.category_name || 'Bin') + ' (' + String(b.bin_id).slice(0, 8) + ')' + (isHwStation ? ' [Physical Sensor]' : '')
           });
         }
       });
+    });
+    simBins.sort(function(a, b) {
+      if (a.isHw !== b.isHw) return a.isHw ? 1 : -1;
+      return a.label.localeCompare(b.label);
     });
     if (!state.simBinId && simBins.length > 0) state.simBinId = simBins[0].bin_id;
 
